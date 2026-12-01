@@ -690,7 +690,7 @@ async def wait_for_ollama():
         except httpx.RequestError:
             pass
         logger.info("Ollama not reachable yet. Retrying in 10 seconds...")
-        await asyncio.sleep(10)
+        await asyncio.sleep(min(10, max(0, deadline - time.monotonic())))
     logger.warning(f"Ollama did not come up within {OLLAMA_WAIT_TIMEOUT_SECONDS} seconds.")
     return False
 

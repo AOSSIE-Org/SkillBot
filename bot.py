@@ -200,7 +200,13 @@ async def _build_conversation_context(thread: discord.Thread, current_author: di
             logger.warning(f"Failed to fetch referenced message {current_msg.reference.message_id}: {e}")
 
     try:
-        async for msg in thread.history(limit=THREAD_HISTORY_LIMIT, oldest_first=True):
+        recent_messages = [
+            msg
+            async for msg in thread.history(
+                limit=THREAD_HISTORY_LIMIT, before=current_msg, oldest_first=False
+            )
+        ]
+        for msg in reversed(recent_messages):
             if current_msg and msg.id == current_msg.id:
                 continue
             content_cleaned = clean_bot_mention(msg.content)

@@ -5,6 +5,7 @@ import logging
 import discord
 import httpx
 import asyncio
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from dotenv import load_dotenv
@@ -40,6 +41,8 @@ ORG_NAME = os.getenv('ORG_NAME', '').strip()
 SYNC_INTERVAL_HOURS = float(os.getenv('SYNC_INTERVAL_HOURS', '24'))
 # On startup, answer missed questions only if they are newer than this.
 BACKLOG_MAX_AGE_HOURS = float(os.getenv('BACKLOG_MAX_AGE_HOURS', '24'))
+# How long to wait for Ollama on startup before giving up on the missed-message check.
+OLLAMA_WAIT_TIMEOUT_SECONDS = float(os.getenv('OLLAMA_WAIT_TIMEOUT_SECONDS', '120'))
 SKILL_FILE_PATH = os.getenv('SKILL_FILE_PATH', '.clinerules')
 OLLAMA_URL = "http://localhost:11434/api/generate"
 # Ollama's own runtime default measured via `ollama ps` on this machine (no num_ctx was set
@@ -674,19 +677,22 @@ async def process_message(message: discord.Message):
 
 
 async def wait_for_ollama():
-    """Wait until Ollama is up and responding."""
+    """Wait until Ollama is up and responding; returns False if it is still down after the timeout."""
     logger.info("Waiting for Ollama to be ready...")
-    while True:
+    deadline = time.monotonic() + OLLAMA_WAIT_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
         try:
             async with httpx.AsyncClient(timeout=5.0) as http_client:
                 response = await http_client.get("http://localhost:11434/")
                 if response.status_code == 200:
                     logger.info("Ollama is ready!")
-                    return
+                    return True
         except httpx.RequestError:
             pass
         logger.info("Ollama not reachable yet. Retrying in 10 seconds...")
         await asyncio.sleep(10)
+    logger.warning(f"Ollama did not come up within {OLLAMA_WAIT_TIMEOUT_SECONDS} seconds.")
+    return False
 
 
 def _sync_context_files():
@@ -727,7 +733,9 @@ async def on_ready():
         context_sync_task = asyncio.create_task(context_sync_loop())
 
     # Wait for Ollama to be ready before processing the backlog
-    await wait_for_ollama()
+    if not await wait_for_ollama():
+        logger.error("Ollama is not reachable, skipping the missed-message check.")
+        return
 
     logger.info("Checking for missed messages...")
 

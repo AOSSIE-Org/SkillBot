@@ -5,7 +5,7 @@ import html
 import httpx
 import discord
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 from bs4 import BeautifulSoup
 
 logger = logging.getLogger("skillbot.router")
@@ -18,6 +18,11 @@ from repo_metadata import REPO_METADATA
 # link). Restricting to known public developer-reference domains sidesteps that entirely,
 # rather than trying to block private/internal IP ranges for an open-ended fetcher.
 ALLOWED_EXTERNAL_DOMAINS = {"stackoverflow.com"}
+MAX_GENERIC_REDIRECTS = 5
+MAX_GENERIC_RESPONSE_BYTES = 512 * 1024  # Cap downloaded bytes before HTML parsing
+_ALLOWED_GENERIC_CONTENT_TYPES = ("text/html", "application/xhtml+xml", "text/plain")
+_GITHUB_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_ASCII_DIGITS_RE = re.compile(r"^[0-9]+$")
 
 
 def get_repo_details(repo_name: str) -> dict:
@@ -352,14 +357,98 @@ def _load_other_docs(repo_path: Path, q: str) -> list[str]:
     return parts
 
 
+def _normalize_host(host: str) -> str:
+    """Normalize a parsed hostname; return an empty string if malformed."""
+    if not host or host.endswith(".."):
+        return ""
+    normalized = host.lower().rstrip(".")
+    if not normalized or normalized.startswith(".") or ".." in normalized:
+        return ""
+    if not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)*", normalized):
+        return ""
+    return normalized
+
+
+def _host_matches_domain(host: str, domain: str) -> bool:
+    """Return True if host equals or is a subdomain of domain."""
+    normalized_host = _normalize_host(host)
+    normalized_domain = _normalize_host(domain)
+    if not normalized_host or not normalized_domain:
+        return False
+    return normalized_host == normalized_domain or normalized_host.endswith("." + normalized_domain)
+
+
+def _parse_http_url(url: str):
+    """Parse an http/https URL, rejecting control characters, userinfo, and invalid hosts/ports."""
+    if not url or any(ord(ch) < 32 or ord(ch) == 127 for ch in url):
+        return None, ""
+    try:
+        parsed = urlparse(url)
+        _ = parsed.port
+    except ValueError:
+        return None, ""
+    if parsed.scheme.lower() not in ("http", "https"):
+        return None, ""
+    if parsed.username is not None or parsed.password is not None:
+        return None, ""
+    host = _normalize_host(parsed.hostname or "")
+    if not host:
+        return None, ""
+    return parsed, host
+
+
+def _is_valid_github_segment(segment: str) -> bool:
+    """Validate a GitHub owner/repo path segment (rejects dot-segments and path traversal)."""
+    return bool(segment) and segment not in (".", "..") and bool(_GITHUB_SEGMENT_RE.match(segment))
+
+
+def _parse_github_item_url(url: str) -> tuple[str, str, str, str] | None:
+    """Parse a strict github.com PR or Issue URL into (owner, repo, item_type, number)."""
+    parsed, host = _parse_http_url(url)
+    if parsed is None or host not in ("github.com", "www.github.com"):
+        return None
+    parts = [p for p in parsed.path.split("/") if p]
+    if len(parts) < 4:
+        return None
+    owner, repo, item_type_raw, number = parts[0], parts[1], parts[2].lower(), parts[3]
+    if item_type_raw not in ("pull", "issues"):
+        return None
+    if not _is_valid_github_segment(owner) or not _is_valid_github_segment(repo):
+        return None
+    if not _ASCII_DIGITS_RE.match(number):
+        return None
+    return owner, repo, ("pulls" if item_type_raw == "pull" else "issues"), number
+
+
+def _extract_stackoverflow_question_id(url: str) -> str | None:
+    """Extract a Stack Overflow question ID from a validated stackoverflow.com URL."""
+    parsed, host = _parse_http_url(url)
+    if parsed is None or not _host_matches_domain(host, "stackoverflow.com"):
+        return None
+    match = re.match(r"^/questions/([0-9]+)(?:/|$)", parsed.path, re.IGNORECASE)
+    return match.group(1) if match else None
+
+
+def _clean_extracted_url(url: str) -> str:
+    """Strip trailing sentence/markdown punctuation while preserving balanced parentheses."""
+    while url:
+        last = url[-1]
+        if last in ".,;:!?'\"<>[]":
+            url = url[:-1]
+        elif last == ")" and url.count(")") > url.count("("):
+            url = url[:-1]
+        else:
+            break
+    return url
+
+
 async def fetch_github_link_info(url: str) -> str | None:
     """Fetch GitHub PR or Issue details via GitHub REST API."""
-    match = re.search(r"https?://github\.com/([^/]+)/([^/]+)/(pull|issues)/(\d+)", url, re.IGNORECASE)
-    if not match:
+    parsed_item = _parse_github_item_url(url)
+    if not parsed_item:
         return None
 
-    owner, repo, item_type_raw, number = match.groups()
-    item_type = "pulls" if item_type_raw.lower() == "pull" else "issues"
+    owner, repo, item_type, number = parsed_item
     api_url = f"https://api.github.com/repos/{owner}/{repo}/{item_type}/{number}"
 
     headers = {"User-Agent": "SkillBot", "Accept": "application/vnd.github.v3+json"}
@@ -398,9 +487,11 @@ async def fetch_github_link_info(url: str) -> str | None:
 
 
 def _is_allowed_domain(url: str) -> bool:
-    """Check a URL's host against ALLOWED_EXTERNAL_DOMAINS (exact match or subdomain)."""
-    host = (urlparse(url).hostname or "").lower()
-    return any(host == d or host.endswith("." + d) for d in ALLOWED_EXTERNAL_DOMAINS)
+    """Check that a URL uses http/https without userinfo and matches ALLOWED_EXTERNAL_DOMAINS."""
+    _, host = _parse_http_url(url)
+    if not host:
+        return False
+    return any(_host_matches_domain(host, d) for d in ALLOWED_EXTERNAL_DOMAINS)
 
 
 async def fetch_stackoverflow_info(url: str, max_chars: int = 800) -> str | None:
@@ -411,10 +502,9 @@ async def fetch_stackoverflow_info(url: str, max_chars: int = 800) -> str | None
     empirically: identical 403 with both a bare and a full browser User-Agent). The public
     api.stackexchange.com API returns the same content as clean JSON with no such block, and
     matches the GitHub-API-not-scraping pattern already used elsewhere in this file."""
-    match = re.search(r"stackoverflow\.com/questions/(\d+)", url)
-    if not match:
+    question_id = _extract_stackoverflow_question_id(url)
+    if not question_id:
         return None
-    question_id = match.group(1)
 
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
@@ -456,41 +546,117 @@ async def fetch_generic_link_info(url: str, max_chars: int = 800) -> str | None:
     """Fetch and extract readable content from an allowlisted non-GitHub, non-Stack-Overflow
     URL, via generic HTML tag-stripping.
 
-    Truncates hard — this runs on a small local model with a tight context budget, so raw HTML
-    (nav/ads/sidebars) would waste most of it on noise. Note: sites behind a JS/Cloudflare
-    challenge (like stackoverflow.com's HTML pages) will simply fail here — this path only
-    works for plain server-rendered pages; use a dedicated API-based fetch (as done for Stack
-    Overflow above) for any future domain that blocks direct scraping."""
+    Validates every redirect hop against ALLOWED_EXTERNAL_DOMAINS before issuing the next
+    request (preventing blind/side-effect and bounce-redirect SSRF), checks Content-Type,
+    and caps downloaded bytes before HTML parsing. Truncates hard — this runs on a small
+    local model with a tight context budget, so raw HTML (nav/ads/sidebars) would waste most
+    of it on noise. Note: sites behind a JS/Cloudflare challenge (like stackoverflow.com's
+    HTML pages) will simply fail here — this path only works for plain server-rendered pages;
+    use a dedicated API-based fetch (as done for Stack Overflow above) for any future domain
+    that blocks direct scraping."""
     if not _is_allowed_domain(url):
         return None
-    if "stackoverflow.com" in (urlparse(url).hostname or ""):
+    _, initial_host = _parse_http_url(url)
+    if _host_matches_domain(initial_host, "stackoverflow.com"):
         return await fetch_stackoverflow_info(url, max_chars)
 
     try:
-        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
-            res = await client.get(url, headers={"User-Agent": "SkillBot"})
+        stackoverflow_redirect_url = None
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
+            current_url = url
+            body_text = None
 
-            # A redirect could land on a host outside the allowlist (e.g. an open redirect on an
-            # otherwise-allowed domain) — re-check the FINAL URL, not just the one the user pasted.
-            final_url = str(res.url)
-            if not _is_allowed_domain(final_url):
-                logger.warning(f"Generic link fetch redirected outside the allowlist: {url} -> {final_url}")
-                return None
+            for redirect_count in range(MAX_GENERIC_REDIRECTS + 1):
+                if not _is_allowed_domain(current_url):
+                    logger.warning(
+                        f"Generic link fetch blocked outside the allowlist: {url} -> {current_url}"
+                    )
+                    return None
 
-            if res.status_code != 200:
-                logger.warning(f"Generic link fetch returned HTTP {res.status_code} for {url}")
-                return None
+                async with client.stream(
+                    "GET", current_url, headers={"User-Agent": "SkillBot"}
+                ) as res:
+                    if res.status_code in (301, 302, 303, 307, 308):
+                        if redirect_count >= MAX_GENERIC_REDIRECTS:
+                            logger.warning(
+                                f"Generic link fetch exceeded max redirects ({MAX_GENERIC_REDIRECTS}) for {url}"
+                            )
+                            return None
+                        location = (res.headers.get("location") or "").strip()
+                        if not location:
+                            logger.warning(
+                                f"Generic link fetch returned HTTP {res.status_code} without Location for {current_url}"
+                            )
+                            return None
+                        base_url = str(res.url) or current_url
+                        next_url = urljoin(base_url, location)
+                        if not _is_allowed_domain(next_url):
+                            logger.warning(
+                                f"Generic link fetch redirected outside the allowlist: {url} -> {next_url}"
+                            )
+                            return None
+                        _, next_host = _parse_http_url(next_url)
+                        if _host_matches_domain(next_host, "stackoverflow.com"):
+                            stackoverflow_redirect_url = next_url
+                            break
+                        current_url = next_url
+                        continue
 
-            soup = BeautifulSoup(res.text, "html.parser")
-            for tag in soup(["script", "style", "nav", "header", "footer"]):
-                tag.decompose()
-            text = soup.get_text(" ", strip=True)
+                    # Defense in depth: re-check the resolved response URL even with follow_redirects=False.
+                    final_url = str(res.url) or current_url
+                    if not _is_allowed_domain(final_url):
+                        logger.warning(
+                            f"Generic link fetch resolved outside the allowlist: {url} -> {final_url}"
+                        )
+                        return None
 
-            if not text:
-                return None
+                    if res.status_code != 200:
+                        logger.warning(f"Generic link fetch returned HTTP {res.status_code} for {current_url}")
+                        return None
 
-            text = text[:max_chars] + ("..." if len(text) > max_chars else "")
-            return f"--- Fetched Page: {url} ---\n{text}"
+                    content_type = (res.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+                    if content_type and content_type not in _ALLOWED_GENERIC_CONTENT_TYPES:
+                        logger.warning(
+                            f"Generic link fetch skipped unsupported Content-Type '{content_type}' for {current_url}"
+                        )
+                        return None
+
+                    chunks = []
+                    total_bytes = 0
+                    async for chunk in res.aiter_bytes():
+                        remaining = MAX_GENERIC_RESPONSE_BYTES - total_bytes
+                        if remaining <= 0:
+                            break
+                        if len(chunk) > remaining:
+                            chunks.append(chunk[:remaining])
+                            total_bytes += remaining
+                            break
+                        chunks.append(chunk)
+                        total_bytes += len(chunk)
+
+                    raw_bytes = b"".join(chunks)
+                    try:
+                        body_text = raw_bytes.decode(res.encoding or "utf-8", errors="replace")
+                    except LookupError:
+                        body_text = raw_bytes.decode("utf-8", errors="replace")
+                    break
+
+        if stackoverflow_redirect_url is not None:
+            return await fetch_stackoverflow_info(stackoverflow_redirect_url, max_chars)
+
+        if body_text is None:
+            return None
+
+        soup = BeautifulSoup(body_text, "html.parser")
+        for tag in soup(["script", "style", "nav", "header", "footer"]):
+            tag.decompose()
+        text = soup.get_text(" ", strip=True)
+
+        if not text:
+            return None
+
+        text = text[:max_chars] + ("..." if len(text) > max_chars else "")
+        return f"--- Fetched Page: {url} ---\n{text}"
     except Exception as e:
         logger.error(f"Error fetching generic link {url}: {e}")
 
@@ -508,14 +674,16 @@ async def extract_and_fetch_external_links(text: str) -> str:
     seen_urls = set()
     github_urls = []
     generic_urls = []
-    for url in urls:
+    for raw_url in urls:
+        url = _clean_extracted_url(raw_url)
+        if not url:
+            continue
         normalized_url = url.rstrip("/")
         if normalized_url in seen_urls:
             continue
         seen_urls.add(normalized_url)
 
-        url_lower = url.lower()
-        if "github.com" in url_lower and ("/pull/" in url_lower or "/issues/" in url_lower):
+        if _parse_github_item_url(url) is not None:
             github_urls.append(url)
         elif _is_allowed_domain(url):
             generic_urls.append(url)
@@ -556,7 +724,16 @@ def get_repo_full_name(repo_name: str) -> str | None:
 async def fetch_github_issue_comments(owner: str, repo: str, number: str, max_comments: int = 5) -> str:
     """Fetch up to max_comments comments from an existing GitHub PR/Issue — used to give the
     issue-drafting step real discussion context instead of just the last few Discord lines."""
-    api_url = f"https://api.github.com/repos/{owner}/{repo}/issues/{number}/comments"
+    number_str = str(number)
+    if (
+        not _is_valid_github_segment(owner)
+        or not _is_valid_github_segment(repo)
+        or not _ASCII_DIGITS_RE.match(number_str)
+    ):
+        logger.warning(f"Rejected invalid GitHub issue reference: {owner}/{repo}#{number}")
+        return ""
+
+    api_url = f"https://api.github.com/repos/{owner}/{repo}/issues/{number_str}/comments"
     headers = {"User-Agent": "SkillBot", "Accept": "application/vnd.github.v3+json"}
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:

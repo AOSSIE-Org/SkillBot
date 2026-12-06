@@ -9,7 +9,10 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 # Allow running offline security unit tests even if discord.py is not installed in the test environment.
-sys.modules.setdefault("discord", types.SimpleNamespace(Thread=object))
+try:
+    import discord  # noqa: F401
+except ImportError:
+    sys.modules["discord"] = types.SimpleNamespace(Thread=object)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import repo_router as rr
@@ -97,6 +100,22 @@ class _LoopbackTestServers:
                     self.send_response(302)
                     self.send_header("Location", "https://stackoverflow.com/questions/231767")
                     self.end_headers()
+                elif self.path.startswith("/chain/ok/"):
+                    remaining = int(self.path.rsplit("/", 1)[1])
+                    next_target = "/final" if remaining <= 1 else f"/chain/ok/{remaining - 1}"
+                    self.send_response(302)
+                    self.send_header("Location", next_target)
+                    self.end_headers()
+                elif self.path.startswith("/chain/so/"):
+                    remaining = int(self.path.rsplit("/", 1)[1])
+                    next_target = (
+                        "https://stackoverflow.com/questions/231767"
+                        if remaining <= 1
+                        else f"/chain/so/{remaining - 1}"
+                    )
+                    self.send_response(302)
+                    self.send_header("Location", next_target)
+                    self.end_headers()
                 elif self.path == "/final":
                     self.send_response(200)
                     self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -151,6 +170,8 @@ def test_is_allowed_domain_enforces_scheme_userinfo_and_host_normalization():
     assert not rr._is_allowed_domain("https://.stackoverflow.com/")
     assert not rr._is_allowed_domain("https://a..stackoverflow.com/")
     assert not rr._is_allowed_domain("https://stackoverflow.com../")
+    assert not rr._is_allowed_domain("https://*.stackoverflow.com/questions/231767")
+    assert not rr._is_allowed_domain("https://bad_host.stackoverflow.com/questions/231767")
     assert not rr._is_allowed_domain("https://stackoverflow.com:notaport/")
     assert not rr._is_allowed_domain("https://stackoverflow.com/questions/1\r\nX-Injected: 1")
 
@@ -203,14 +224,26 @@ def test_generic_fetch_content_type_body_cap_and_bad_charset():
             assert binary_res is None
 
             # Oversized HTML is capped at MAX_GENERIC_RESPONSE_BYTES before parsing.
-            huge_res = asyncio.run(
-                rr.fetch_generic_link_info(
-                    f"http://localhost:{srv.allowed_port}/huge", max_chars=2000
+            # Use max_chars above the full fixture size and inspect the parser input length so
+            # this test fails if the response-byte cap is ever removed.
+            seen_html_lengths: list[int] = []
+            real_bs4 = rr.BeautifulSoup
+
+            def spy_bs4(markup, *args, **kwargs):
+                seen_html_lengths.append(len(markup))
+                return real_bs4(markup, *args, **kwargs)
+
+            with patch("repo_router.BeautifulSoup", side_effect=spy_bs4):
+                huge_res = asyncio.run(
+                    rr.fetch_generic_link_info(
+                        f"http://localhost:{srv.allowed_port}/huge",
+                        max_chars=rr.MAX_GENERIC_RESPONSE_BYTES + 200_000,
+                    )
                 )
-            )
             assert huge_res is not None
             assert "START_MARKER" in huge_res
             assert "PAST_CAP_MARKER" not in huge_res
+            assert seen_html_lengths == [rr.MAX_GENERIC_RESPONSE_BYTES]
 
             # Unknown charset header falls back cleanly to UTF-8 instead of raising LookupError.
             charset_res = asyncio.run(
@@ -282,6 +315,7 @@ def test_github_url_parsing_blocks_spoofing_traversal_and_budget_exhaustion():
 
     msg = " ".join(
         [f"https://evil-github.com/a/b/issues/{i}" for i in range(6)]
+        + [f"https://*.stackoverflow.com/questions/{i}" for i in range(6)]
         + [
             "(https://github.com/AOSSIE-Org/SkillBot/pull/75),",
             "https://github.com/AOSSIE-Org/SkillBot/pull/75.",
@@ -318,4 +352,43 @@ def test_redirect_to_stackoverflow_delegates_to_api_fetcher():
             )
             assert res == "--- Fetched Stack Overflow Q231767 ---\nok"
             mock_so.assert_awaited_once_with("https://stackoverflow.com/questions/231767", 800)
+
+
+def test_redirect_limit_enforced_at_exact_boundary_including_stackoverflow_delegation():
+    with _LoopbackTestServers() as srv:
+        with patch.object(rr, "ALLOWED_EXTERNAL_DOMAINS", {"localhost", "stackoverflow.com"}):
+            # Exactly MAX_GENERIC_REDIRECTS (5) redirects followed by HTTP 200 succeeds.
+            ok_5 = asyncio.run(
+                rr.fetch_generic_link_info(
+                    f"http://localhost:{srv.allowed_port}/chain/ok/{rr.MAX_GENERIC_REDIRECTS}"
+                )
+            )
+            assert ok_5 is not None
+            assert "Safe final page" in ok_5
+
+            # Reaching Stack Overflow on the 5th redirect delegates cleanly.
+            with patch(
+                "repo_router.fetch_stackoverflow_info",
+                AsyncMock(return_value="--- Fetched Stack Overflow Q231767 ---\nok"),
+            ) as mock_so_ok:
+                so_5 = asyncio.run(
+                    rr.fetch_generic_link_info(
+                        f"http://localhost:{srv.allowed_port}/chain/so/{rr.MAX_GENERIC_REDIRECTS}"
+                    )
+                )
+                assert so_5 == "--- Fetched Stack Overflow Q231767 ---\nok"
+                mock_so_ok.assert_awaited_once_with("https://stackoverflow.com/questions/231767", 800)
+
+            # A 6th redirect pointing to Stack Overflow must be rejected without delegating.
+            with patch(
+                "repo_router.fetch_stackoverflow_info",
+                AsyncMock(return_value="SHOULD_NOT_BE_CALLED"),
+            ) as mock_so_blocked:
+                so_6 = asyncio.run(
+                    rr.fetch_generic_link_info(
+                        f"http://localhost:{srv.allowed_port}/chain/so/{rr.MAX_GENERIC_REDIRECTS + 1}"
+                    )
+                )
+                assert so_6 is None
+                assert not mock_so_blocked.called
 

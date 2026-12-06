@@ -364,6 +364,8 @@ def _normalize_host(host: str) -> str:
     normalized = host.lower().rstrip(".")
     if not normalized or normalized.startswith(".") or ".." in normalized:
         return ""
+    if not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)*", normalized):
+        return ""
     return normalized
 
 
@@ -564,7 +566,7 @@ async def fetch_generic_link_info(url: str, max_chars: int = 800) -> str | None:
             current_url = url
             body_text = None
 
-            for _ in range(MAX_GENERIC_REDIRECTS + 1):
+            for redirect_count in range(MAX_GENERIC_REDIRECTS + 1):
                 if not _is_allowed_domain(current_url):
                     logger.warning(
                         f"Generic link fetch blocked outside the allowlist: {url} -> {current_url}"
@@ -575,6 +577,11 @@ async def fetch_generic_link_info(url: str, max_chars: int = 800) -> str | None:
                     "GET", current_url, headers={"User-Agent": "SkillBot"}
                 ) as res:
                     if res.status_code in (301, 302, 303, 307, 308):
+                        if redirect_count >= MAX_GENERIC_REDIRECTS:
+                            logger.warning(
+                                f"Generic link fetch exceeded max redirects ({MAX_GENERIC_REDIRECTS}) for {url}"
+                            )
+                            return None
                         location = (res.headers.get("location") or "").strip()
                         if not location:
                             logger.warning(
@@ -633,11 +640,6 @@ async def fetch_generic_link_info(url: str, max_chars: int = 800) -> str | None:
                     except LookupError:
                         body_text = raw_bytes.decode("utf-8", errors="replace")
                     break
-            else:
-                logger.warning(
-                    f"Generic link fetch exceeded max redirects ({MAX_GENERIC_REDIRECTS}) for {url}"
-                )
-                return None
 
         if stackoverflow_redirect_url is not None:
             return await fetch_stackoverflow_info(stackoverflow_redirect_url, max_chars)

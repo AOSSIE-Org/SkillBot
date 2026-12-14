@@ -5,6 +5,7 @@ import logging
 import discord
 import httpx
 import asyncio
+from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from dotenv import load_dotenv
@@ -58,6 +59,30 @@ client = discord.Client(intents=intents)
 ollama_lock = asyncio.Lock()
 
 THREAD_HISTORY_LIMIT = 4  # Pull up to 3-4 preceding messages for immediate context in threads
+
+# Message IDs already handled in this process. on_ready() re-runs the backlog scan after
+# every reconnect, and a live on_message event can race it for the same message, so each
+# ID is handled once. Bounded so a long-running bot does not grow this set without limit.
+PROCESSED_MESSAGE_CACHE_SIZE = 1000
+_processed_message_ids: set[int] = set()
+_processed_message_order: deque[int] = deque()
+# Serialises backlog scans so two quick reconnects cannot scan the same channel at once.
+_backlog_scan_lock = asyncio.Lock()
+
+
+def _mark_message_processed(message_id: int) -> None:
+    """Record a message ID as handled, evicting the oldest entry when the cache is full."""
+    if message_id in _processed_message_ids:
+        return
+    _processed_message_ids.add(message_id)
+    _processed_message_order.append(message_id)
+    while len(_processed_message_order) > PROCESSED_MESSAGE_CACHE_SIZE:
+        _processed_message_ids.discard(_processed_message_order.popleft())
+
+
+def _was_message_processed(message_id: int) -> bool:
+    """Return True if this message was already handled in this process."""
+    return message_id in _processed_message_ids
 
 
 def clean_bot_mention(content: str) -> str:
@@ -489,6 +514,14 @@ async def process_message(message: discord.Message):
     if not is_in_configured_channel and not bot_mentioned:
         return
 
+    # A reconnect re-runs the backlog scan, and a live event can race it for the same
+    # message, so claim the ID before doing any work. Claiming here (not after the reply)
+    # also stops a second concurrent pass from answering the same message twice.
+    if _was_message_processed(message.id):
+        logger.info(f"⏭️  Skipping message {message.id} — already processed")
+        return
+    _mark_message_processed(message.id)
+
     # Covers both the startup backlog and live messages: wait for the first docs sync.
     await initial_sync_done.wait()
 
@@ -717,6 +750,30 @@ async def context_sync_loop():
 context_sync_task = None
 
 
+async def _thread_has_bot_reply(message: discord.Message) -> bool | None:
+    """Return True if the message's thread already contains a bot reply.
+
+    Returns False when the message has no thread yet, and None when the thread exists but
+    its history could not be read — the caller must not treat None as "unanswered".
+    """
+    if not message.flags.has_thread:
+        return False
+
+    try:
+        thread = message.guild.get_thread(message.id) if message.guild else None
+        if not thread:
+            thread = await client.fetch_channel(message.id)
+        if not isinstance(thread, discord.Thread):
+            return False
+        async for t_msg in thread.history(limit=15):
+            if t_msg.author.id == client.user.id:
+                return True
+        return False
+    except Exception as e:
+        logger.warning(f"Could not read thread history for message {message.id}: {e}")
+        return None
+
+
 @client.event
 async def on_ready():
     global context_sync_task
@@ -731,50 +788,54 @@ async def on_ready():
 
     logger.info("Checking for missed messages...")
 
-    try:
-        channel = await client.fetch_channel(DISCORD_CHANNEL_ID_INT)
+    # Two quick reconnects can fire on_ready() twice; scanning the same channel twice at
+    # once would hand the same messages to process_message() in parallel.
+    async with _backlog_scan_lock:
+        try:
+            channel = await client.fetch_channel(DISCORD_CHANNEL_ID_INT)
 
-        # Find the last message sent by the bot
-        last_bot_msg = None
-        async for msg in channel.history(limit=50):
-            if msg.author.id == client.user.id:
-                last_bot_msg = msg
-                break
+            # Find the last message sent by the bot
+            last_bot_msg = None
+            async for msg in channel.history(limit=50):
+                if msg.author.id == client.user.id:
+                    last_bot_msg = msg
+                    break
 
-        messages_to_process = []
-        # Only catch up on recent questions: answering week-old messages surprises people,
-        # and a first start in a busy channel would otherwise reply to its whole history.
-        oldest_allowed = datetime.now(timezone.utc) - timedelta(hours=BACKLOG_MAX_AGE_HOURS)
-        if last_bot_msg:
-            after = max(last_bot_msg.created_at, oldest_allowed)
-            candidate_messages = [m async for m in channel.history(after=after, oldest_first=True) if not m.author.bot]
-        else:
-            candidate_messages = [m async for m in channel.history(limit=10, after=oldest_allowed, oldest_first=True) if not m.author.bot]
+            messages_to_process = []
+            # Only catch up on recent questions: answering week-old messages surprises people,
+            # and a first start in a busy channel would otherwise reply to its whole history.
+            oldest_allowed = datetime.now(timezone.utc) - timedelta(hours=BACKLOG_MAX_AGE_HOURS)
+            if last_bot_msg:
+                after = max(last_bot_msg.created_at, oldest_allowed)
+                candidate_messages = [m async for m in channel.history(after=after, oldest_first=True) if not m.author.bot]
+            else:
+                candidate_messages = [m async for m in channel.history(limit=10, after=oldest_allowed, oldest_first=True) if not m.author.bot]
 
-        for msg in candidate_messages:
-            already_answered = False
-            if msg.flags.has_thread:
-                try:
-                    thread = msg.guild.get_thread(msg.id) if msg.guild else None
-                    if not thread:
-                        thread = await client.fetch_channel(msg.id)
-                    if isinstance(thread, discord.Thread):
-                        async for t_msg in thread.history(limit=15):
-                            if t_msg.author.id == client.user.id:
-                                already_answered = True
-                                break
-                except Exception:
-                    pass
+            for msg in candidate_messages:
+                # Already handled in this process: a reconnect must not answer it again.
+                if _was_message_processed(msg.id):
+                    continue
 
-            if not already_answered:
-                messages_to_process.append(msg)
+                already_answered = await _thread_has_bot_reply(msg)
+                if already_answered is None:
+                    # The thread history could not be read, so we cannot tell whether this
+                    # message was answered. Skipping is the safe choice: a missed answer is
+                    # recoverable, a duplicate reply (or duplicate GitHub issue) is not.
+                    logger.warning(
+                        f"Skipping message {msg.id} — could not read its thread history "
+                        "to confirm whether it was already answered"
+                    )
+                    continue
 
-        logger.info(f"Found {len(messages_to_process)} un-answered missed messages. Processing...")
-        for msg in messages_to_process:
-            await process_message(msg)
+                if not already_answered:
+                    messages_to_process.append(msg)
 
-    except Exception as e:
-        logger.error(f"Error fetching missed messages: {e}")
+            logger.info(f"Found {len(messages_to_process)} un-answered missed messages. Processing...")
+            for msg in messages_to_process:
+                await process_message(msg)
+
+        except Exception as e:
+            logger.error(f"Error fetching missed messages: {e}")
 
     logger.info("Skill Bot is fully ready.")
 

@@ -60,29 +60,50 @@ ollama_lock = asyncio.Lock()
 
 THREAD_HISTORY_LIMIT = 4  # Pull up to 3-4 preceding messages for immediate context in threads
 
-# Message IDs already handled in this process. on_ready() re-runs the backlog scan after
-# every reconnect, and a live on_message event can race it for the same message, so each
-# ID is handled once. Bounded so a long-running bot does not grow this set without limit.
+# Message IDs handled in this process. on_ready() re-runs the backlog scan after every
+# reconnect, and a live on_message event can race it for the same message, so each ID is
+# claimed before work starts and only kept once a reply or issue is actually delivered.
+# A failed message is released so a later reconnect can retry it. The completed set is
+# bounded so a long-running bot does not grow it without limit.
 PROCESSED_MESSAGE_CACHE_SIZE = 1000
-_processed_message_ids: set[int] = set()
-_processed_message_order: deque[int] = deque()
+_completed_message_ids: set[int] = set()
+_completed_message_order: deque[int] = deque()
+_in_flight_message_ids: set[int] = set()
 # Serialises backlog scans so two quick reconnects cannot scan the same channel at once.
 _backlog_scan_lock = asyncio.Lock()
 
 
-def _mark_message_processed(message_id: int) -> None:
-    """Record a message ID as handled, evicting the oldest entry when the cache is full."""
-    if message_id in _processed_message_ids:
+def _claim_message(message_id: int) -> bool:
+    """Claim a message for processing.
+
+    Returns False when the message is already in flight or completed, so a reconnect and a
+    racing live event cannot both answer the same message.
+    """
+    if message_id in _in_flight_message_ids or message_id in _completed_message_ids:
+        return False
+    _in_flight_message_ids.add(message_id)
+    return True
+
+
+def _complete_message(message_id: int) -> None:
+    """Mark a claimed message as handled, evicting the oldest completed ID when full."""
+    _in_flight_message_ids.discard(message_id)
+    if message_id in _completed_message_ids:
         return
-    _processed_message_ids.add(message_id)
-    _processed_message_order.append(message_id)
-    while len(_processed_message_order) > PROCESSED_MESSAGE_CACHE_SIZE:
-        _processed_message_ids.discard(_processed_message_order.popleft())
+    _completed_message_ids.add(message_id)
+    _completed_message_order.append(message_id)
+    while len(_completed_message_order) > PROCESSED_MESSAGE_CACHE_SIZE:
+        _completed_message_ids.discard(_completed_message_order.popleft())
 
 
-def _was_message_processed(message_id: int) -> bool:
-    """Return True if this message was already handled in this process."""
-    return message_id in _processed_message_ids
+def _release_message(message_id: int) -> None:
+    """Release a claim so a later pass can retry the message."""
+    _in_flight_message_ids.discard(message_id)
+
+
+def _was_message_completed(message_id: int) -> bool:
+    """Return True if this message was already successfully handled in this process."""
+    return message_id in _completed_message_ids
 
 
 def clean_bot_mention(content: str) -> str:
@@ -515,12 +536,12 @@ async def process_message(message: discord.Message):
         return
 
     # A reconnect re-runs the backlog scan, and a live event can race it for the same
-    # message, so claim the ID before doing any work. Claiming here (not after the reply)
-    # also stops a second concurrent pass from answering the same message twice.
-    if _was_message_processed(message.id):
+    # message, so claim the ID before doing any work. The claim is released on failure and
+    # kept only once a reply or issue is delivered, so a failed message is retried on the
+    # next reconnect while a successful one is never answered twice.
+    if not _claim_message(message.id):
         logger.info(f"⏭️  Skipping message {message.id} — already processed")
         return
-    _mark_message_processed(message.id)
 
     # Covers both the startup backlog and live messages: wait for the first docs sync.
     await initial_sync_done.wait()
@@ -540,6 +561,7 @@ async def process_message(message: discord.Message):
         thread = message.channel
         if thread.archived or thread.locked:
             logger.warning(f"Thread {thread.id} is archived/locked — cannot respond")
+            _release_message(message.id)
             return
 
     mapped_repo, match_method, cached_context = await _resolve_repo(message, cleaned_query, available_repos)
@@ -558,6 +580,7 @@ async def process_message(message: discord.Message):
                 )
             except Exception:
                 pass
+            _release_message(message.id)
             return
 
     # If repository is still not determined, request clarification using .clinerules skill context
@@ -589,6 +612,7 @@ async def process_message(message: discord.Message):
             cleaned_query, "repo_clarification_needed", thread_id=thread.id
         )
         logger.info("==================================================")
+        _complete_message(message.id)
         return
 
     logger.info(f"✅ MAPPED PROJECT: '{mapped_repo}' (via {match_method})")
@@ -597,6 +621,7 @@ async def process_message(message: discord.Message):
         logger.info("📝 EXPLICIT ISSUE-CREATION REQUEST detected — drafting and opening issue")
         await handle_issue_creation_request(thread, author, mapped_repo, cleaned_query, message)
         logger.info("==================================================")
+        _complete_message(message.id)
         return
 
     async with ollama_lock:
@@ -666,6 +691,7 @@ async def process_message(message: discord.Message):
                     )
                     await _log_gap(cleaned_query, "no_matching_docs", thread_id=thread.id)
                 logger.info("==================================================")
+                _complete_message(message.id)
                 return
 
             response_text, used_fallback = await generate_ollama_response(
@@ -700,10 +726,13 @@ async def process_message(message: discord.Message):
 
         try:
             await send_long(thread, response_text)
+            _complete_message(message.id)
         except discord.Forbidden:
             logger.error(f"Cannot send message to thread {thread.id}")
+            _release_message(message.id)
         except discord.HTTPException as e:
             logger.error(f"Error sending to thread {thread.id}: {e}")
+            _release_message(message.id)
 
 
 async def wait_for_ollama():
@@ -813,7 +842,7 @@ async def on_ready():
 
             for msg in candidate_messages:
                 # Already handled in this process: a reconnect must not answer it again.
-                if _was_message_processed(msg.id):
+                if _was_message_completed(msg.id):
                     continue
 
                 already_answered = await _thread_has_bot_reply(msg)

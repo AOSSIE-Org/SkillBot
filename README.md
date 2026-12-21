@@ -137,6 +137,26 @@ On startup the bot copies the docs into `repos/`, then answers questions in the 
 
 ---
 
+## 🛠️ Development
+
+To work on Skill Bot itself, fork and clone [AOSSIE-Org/SkillBot](https://github.com/AOSSIE-Org/SkillBot), then follow steps 4, 6 and 7 above (Python 3.10+, Ollama running locally with the configured model pulled, `.env` with your Discord bot token and channel ID). Discuss your work in the [project's Discord channel](https://discord.com/channels/1022871757289422898/1458764598562783323).
+
+Before committing, check formatting and hygiene with `pre-commit`:
+
+```bash
+pip install pre-commit
+pre-commit install
+pre-commit run --all-files
+```
+
+Code conventions:
+
+* Follow PEP 8. Use type hints where applicable (e.g. `async def handle_query(message: discord.Message) -> None`) and write docstrings for functions, methods and classes, describing their parameters and return values.
+* The bot uses `discord.py` and `httpx` async clients: keep all network and Discord calls async-safe and never block the event loop with synchronous operations.
+* Use the configured `logging` logger (`logger.info`, `logger.error`, etc.) instead of `print` statements or debugging logs.
+
+---
+
 ## 🙌 Contributing
 
 Contributions are welcome. See the [Contribution Guidelines](./CONTRIBUTING.md).

@@ -83,8 +83,9 @@ checks, in order:
   GitHub. See [CONTRIBUTING.md](./CONTRIBUTING.md) for the full workflow, branch/commit
   conventions, and pre-commit setup.
 - **AI disclosure required**: if you used an AI tool for code, tests, or docs, say so in the PR
-  description (tool + scope). See the
-  [AI policy skill](https://github.com/AOSSIE-Org/Skills/blob/main/GIT-DIS-AIPolicy/SKILL.md) for
+  description (tool + scope). See
+  [AOSSIE's AI policy](https://github.com/AOSSIE-Org/Info/blob/main/Rules/AI.md) (and the
+  [`aossie-contributing` skill](https://github.com/AOSSIE-Org/.skills/tree/main/plugins/contributor/skills/aossie-contributing)) for
   the full policy — it also forbids unguided automatic issue/bug generation.
 - **Code style**: PEP 8, type hints on new functions, docstrings on public functions/classes,
   no blocking sync calls in `async def` handlers (this is a `discord.py` + `httpx` async

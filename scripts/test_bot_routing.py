@@ -11,7 +11,7 @@ bot_root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(bot_root))
 
 from repo_router import get_available_repos, load_repo_context, detect_repo_by_keywords, get_repo_from_thread_name
-from bot import generate_ollama_response, load_skill_context
+from bot import generate_ai_response, load_skill_context
 
 async def test_all():
     print("--- 1. Available Repositories ---")
@@ -59,10 +59,10 @@ async def test_all():
 
     print(f"Target Repo: {sample_repo}")
     print(f"User Query: '{sample_query}'")
-    print("Sending request to Ollama...")
+    print("Sending request to configured AI provider...")
 
-    response, fallback = await generate_ollama_response(sample_query, repo_context)
-    print(f"\nOllama Response (fallback={fallback}):\n")
+    response, fallback = await generate_ai_response(sample_query, repo_context)
+    print(f"\nAI Provider Response (fallback={fallback}):\n")
     print(response)
 
     print("\n--- 6. Unrouted Query Fallback Test ---")
@@ -73,7 +73,7 @@ async def test_all():
         f"No specific repository was matched from available projects ({', '.join(repos)}). "
         f"Politely ask the user which project they need help with or clarify their request."
     )
-    fallback_response, _ = await generate_ollama_response(fallback_prompt, skill_context)
+    fallback_response, _ = await generate_ai_response(fallback_prompt, skill_context)
     print(f"Unrouted Query: '{unrouted_query}'")
     print(f"Bot Guardrail Clarification Response:\n{fallback_response}")
 

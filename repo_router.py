@@ -11,6 +11,7 @@ from bs4 import BeautifulSoup
 logger = logging.getLogger("skillbot.router")
 
 from repo_metadata import REPO_METADATA
+from ai_provider import AIProvider
 
 # Non-GitHub domains SkillBot is allowed to fetch content from when a user pastes a link.
 # Deliberately an allowlist, not "fetch anything" — fetching arbitrary user-supplied URLs
@@ -96,46 +97,48 @@ def detect_repo_by_keywords(query: str, available_repos: list[str]) -> str | Non
 
 
 async def classify_repo_with_llm(
-    query: str, available_repos: list[str], ollama_model: str, ollama_url: str, num_ctx: int = 4096
+    query: str,
+    available_repos: list[str],
+    provider: AIProvider,
 ) -> str | None:
-    """Use Ollama LLM to classify which repository is being discussed."""
+    """Classify the repository using the configured AI provider."""
     if not available_repos:
         return None
 
     prompt = (
-        "You are a routing assistant. Based on the user's message, determine which project/repository they are talking about.\n"
+        "You are a routing assistant. Based on the user's message, "
+        "determine which project/repository they are talking about.\n"
         "Available repositories:\n"
-        + "\n".join([f"- {r}" for r in available_repos])
+        + "\n".join([f"- {repo}" for repo in available_repos])
         + "\n\n"
-        f"User message: \"{query}\"\n\n"
+        f'User message: "{query}"\n\n'
         "Reply with ONLY the exact name of the repository from the list above. "
-        "If the user is not referring to any specific repository, or if it is unclear, reply with 'none'. "
+        "If the user is not referring to any specific repository, or if it is "
+        "unclear, reply with 'none'. "
         "Do not include any explanation or other text."
     )
 
     try:
-        payload = {
-            "model": ollama_model,
-            "prompt": prompt,
-            "system": "You are a strict routing classifier. Output ONLY a repository name or 'none'. No explanation, no intro, no punctuation.",
-            "stream": False,
-            "options": {"temperature": 0.0, "num_ctx": num_ctx},
-        }
-        async with httpx.AsyncClient(timeout=10.0) as http_client:
-            response = await http_client.post(ollama_url, json=payload)
-            response.raise_for_status()
-            res_text = response.json().get("response", "").strip()
-            # Clean up punctuation
-            res_text = re.sub(r"['\"`.]", "", res_text).strip()
+        result = await provider.generate(
+            prompt,
+            system=(
+                "You are a strict routing classifier. Output ONLY a repository "
+                "name or 'none'. No explanation, no intro, no punctuation."
+            ),
+            options={"temperature": 0.0},
+            timeout=10.0,
+        )
 
-            for repo in available_repos:
-                if res_text.lower() == repo.lower():
-                    return repo
-    except Exception as e:
-        logger.exception(f"Error classifying repository with LLM: {e}")
+        result = re.sub(r"['\"`.]", "", result).strip()
+
+        for repo in available_repos:
+            if result.lower() == repo.lower():
+                return repo
+
+    except Exception:
+        logger.exception("Error classifying repository with AI provider")
 
     return None
-
 
 def _keyword_hit(text: str, keyword: str) -> bool:
     """Word-boundary match for a single keyword/phrase against already-lowercased text.

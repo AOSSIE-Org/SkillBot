@@ -8,6 +8,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from dotenv import load_dotenv
+from ai_provider import create_ai_provider
 from repo_router import (
     get_available_repos,
     get_repo_from_thread_name,
@@ -31,21 +32,17 @@ logger = logging.getLogger('skillbot')
 # Load environment variables
 load_dotenv()
 
+ai_provider = create_ai_provider()
+
 DISCORD_TOKEN = os.getenv('DISCORD_TOKEN')
 DISCORD_CHANNEL_ID = os.getenv('DISCORD_CHANNEL_ID')
 DISCORD_CHANNEL_ID_INT = None
-OLLAMA_MODEL = os.getenv('OLLAMA_MODEL', 'llama3.2')
 ORG_NAME = os.getenv('ORG_NAME', '').strip()
 # Hours between refreshes of repos/ from the repositories in repo_metadata.py. 0 = only the startup sync.
 SYNC_INTERVAL_HOURS = float(os.getenv('SYNC_INTERVAL_HOURS', '24'))
 # On startup, answer missed questions only if they are newer than this.
 BACKLOG_MAX_AGE_HOURS = float(os.getenv('BACKLOG_MAX_AGE_HOURS', '24'))
 SKILL_FILE_PATH = os.getenv('SKILL_FILE_PATH', '.clinerules')
-OLLAMA_URL = "http://localhost:11434/api/generate"
-# Ollama's own runtime default measured via `ollama ps` on this machine (no num_ctx was set
-# anywhere before this). Made explicit + tunable since it silently caps every request's
-# system+prompt+response budget — raising it costs VRAM/RAM this machine is already tight on.
-OLLAMA_NUM_CTX = int(os.getenv('OLLAMA_NUM_CTX', '4096'))
 GAP_LOG_PATH = Path("gap_log.json")
 MAX_RETRIES = 3
 
@@ -54,8 +51,8 @@ intents = discord.Intents.default()
 intents.message_content = True
 client = discord.Client(intents=intents)
 
-# Lock to prevent Ollama requests from clashing
-ollama_lock = asyncio.Lock()
+# Lock to prevent concurrent AI provider requests
+ai_provider_lock = asyncio.Lock()
 
 THREAD_HISTORY_LIMIT = 4  # Pull up to 3-4 preceding messages for immediate context in threads
 
@@ -115,21 +112,20 @@ def load_skill_context() -> str:
     return ""
 
 
-async def generate_ollama_response(
+async def generate_ai_response(
     prompt: str,
     context: str,
     has_external_link: bool = False,
     context_label: str = "Repository Context & Guidelines",
 ) -> tuple[str, bool]:
-    """Send prompt to local Ollama instance. Returns (response_text, used_llm_fallback)."""
+    """Generate a response through the configured AI provider."""
     base_instructions = (
         f"You are an expert open-source maintainer and contributor assistant for {ORG_NAME}.\n"
         if ORG_NAME
         else "You are an expert open-source maintainer and contributor assistant.\n"
     )
     if has_external_link:
-        # Only add PR/Issue-review framing when a link was actually fetched — otherwise it's
-        # irrelevant noise competing for attention in every single answer.
+        # Only add PR/Issue-review framing when a link was actually fetched.
         base_instructions += (
             "Guidelines:\n"
             "- When evaluating GitHub PR or Issue links provided by users (e.g., 'is this correct?'), review the PR's title, author, description, and changes against the repository goals.\n"
@@ -141,48 +137,70 @@ async def generate_ollama_response(
     else:
         system_prompt = base_instructions
 
-    payload = {
-        "model": OLLAMA_MODEL,
-        "prompt": prompt,
-        "system": system_prompt,
-        "stream": False,
-        "options": {"num_ctx": OLLAMA_NUM_CTX},
-    }
-
     for attempt in range(1, MAX_RETRIES + 1):
         try:
-            async with httpx.AsyncClient(timeout=120.0) as http_client:
-                response = await http_client.post(OLLAMA_URL, json=payload)
-                response.raise_for_status()
-                data = response.json()
-                text = data.get("response", "")
-                if text:
-                    return text, False  # False = Ollama succeeded, no fallback gap
-                logger.warning(f"Empty Ollama response (attempt {attempt}/{MAX_RETRIES})")
+            response_text = await ai_provider.generate(
+                prompt,
+                system=system_prompt,
+                timeout=120.0,
+            )
+            if response_text:
+                return response_text, False
+            logger.warning(
+                "Empty AI provider response (attempt %s/%s)",
+                attempt,
+                MAX_RETRIES,
+            )
         except httpx.TimeoutException:
-            logger.error(f"Ollama timed out (attempt {attempt}/{MAX_RETRIES})")
+            logger.error(
+                "AI provider timed out (attempt %s/%s)",
+                attempt,
+                MAX_RETRIES,
+            )
         except httpx.HTTPStatusError as e:
-            logger.error(f"Ollama HTTP error {e.response.status_code} (attempt {attempt}/{MAX_RETRIES}): {e}")
+            logger.error(
+                "AI provider HTTP error %s (attempt %s/%s): %s",
+                e.response.status_code,
+                attempt,
+                MAX_RETRIES,
+                e,
+            )
             if e.response.status_code == 404:
-                err_msg = (
-                    f"I'm sorry, the local Ollama model '{OLLAMA_MODEL}' was not found (HTTP 404).\n"
-                    f"Please contact @karunpacholi0408 , @b.wp or run `ollama pull {OLLAMA_MODEL}` on your machine."
+                return (
+                    "The configured AI provider could not find the requested "
+                    "model or endpoint (HTTP 404). Please check your provider "
+                    "configuration.",
+                    True,
                 )
-                return err_msg, True
-            elif 400 <= e.response.status_code < 500:
-                err_msg = (
-                    f"Local Ollama configuration or client error (HTTP {e.response.status_code}).\n"
-                    f"Details: {e.response.text}"
+            if 400 <= e.response.status_code < 500:
+                return (
+                    f"AI provider configuration or client error "
+                    f"(HTTP {e.response.status_code}).\n"
+                    f"Details: {e.response.text}",
+                    True,
                 )
-                return err_msg, True
         except httpx.RequestError as e:
-            logger.error(f"Ollama unreachable (attempt {attempt}/{MAX_RETRIES}): {e}")
-        except Exception as e:
-            logger.error(f"Ollama error (attempt {attempt}/{MAX_RETRIES}): {e}")
+            logger.error(
+                "AI provider unreachable (attempt %s/%s): %s",
+                attempt,
+                MAX_RETRIES,
+                e,
+            )
+        except Exception:
+            logger.exception(
+                "AI provider error (attempt %s/%s)",
+                attempt,
+                MAX_RETRIES,
+            )
+
         if attempt < MAX_RETRIES:
             await asyncio.sleep(2)
 
-    return "I'm sorry, the local AI model is currently unavailable. Please try again later or ask a maintainer.", True
+    return (
+        "I'm sorry, the configured AI provider is currently unavailable. "
+        "Please try again later or ask a maintainer.",
+        True,
+    )
 
 
 async def _build_conversation_context(thread: discord.Thread, current_author: discord.User, current_query: str, current_msg: discord.Message | None = None) -> str:
@@ -366,11 +384,11 @@ async def handle_issue_creation_request(
         "BODY: <a clear issue body describing the problem/request, using only what's in the discussion below>\n\n"
         f"Discussion:\n{context_text}\n\n{extra_comments}"
     )
-    async with ollama_lock:
-        draft_text, used_fallback = await generate_ollama_response(draft_prompt, "")
+    async with ai_provider_lock:
+        draft_text, used_fallback = await generate_ai_response(draft_prompt, "")
 
     if used_fallback:
-        await thread.send("I couldn't reach the local model to draft this issue — please try again shortly.")
+        await thread.send("I couldn't reach the configured AI provider to draft this issue — please try again shortly.")
         return
 
     title, body = parse_issue_draft(draft_text)
@@ -435,11 +453,9 @@ async def _resolve_repo(
                 match_method = "Recent Thread History Keywords"
 
         if not detected_repo:
-            logger.info("🤖 Calling Ollama LLM classifier to determine target project...")
-            async with ollama_lock:
-                detected_repo = await classify_repo_with_llm(
-                    cleaned_query, available_repos, OLLAMA_MODEL, OLLAMA_URL, OLLAMA_NUM_CTX
-                )
+            logger.info("🤖 Calling configured AI provider classifier to determine target project...")
+            async with ai_provider_lock:
+                detected_repo = await classify_repo_with_llm(cleaned_query, available_repos, ai_provider)
             if detected_repo:
                 match_method = "LLM Classifier"
 
@@ -458,11 +474,9 @@ async def _resolve_repo(
         if detected_repo:
             return detected_repo, "Query Keywords", None
 
-        logger.info("🤖 Calling Ollama LLM classifier for initial message...")
-        async with ollama_lock:
-            detected_repo = await classify_repo_with_llm(
-                cleaned_query, available_repos, OLLAMA_MODEL, OLLAMA_URL, OLLAMA_NUM_CTX
-            )
+        logger.info("🤖 Calling configured AI provider classifier for initial message...")
+        async with ai_provider_lock:
+            detected_repo = await classify_repo_with_llm(cleaned_query, available_repos, ai_provider)
         if detected_repo:
             return detected_repo, "LLM Classifier", None
 
@@ -537,8 +551,8 @@ async def process_message(message: discord.Message):
                 f"No specific repository was matched from available projects ({', '.join(available_repos)}). "
                 f"Politely ask the user which project they need help with or clarify their request."
             )
-            async with ollama_lock:
-                response_text, _ = await generate_ollama_response(
+            async with ai_provider_lock:
+                response_text, _ = await generate_ai_response(
                     fallback_prompt,
                     skill_context,
                     context_label="Global Bot Guidance (.clinerules — not repository-specific)",
@@ -566,7 +580,7 @@ async def process_message(message: discord.Message):
         logger.info("==================================================")
         return
 
-    async with ollama_lock:
+    async with ai_provider_lock:
         try:
             await asyncio.sleep(1)  # let Discord register the new thread
             async with thread.typing():
@@ -635,7 +649,7 @@ async def process_message(message: discord.Message):
                 logger.info("==================================================")
                 return
 
-            response_text, used_fallback = await generate_ollama_response(
+            response_text, used_fallback = await generate_ai_response(
                 full_prompt, repo_context, has_external_link=bool(external_link_info)
             )
 
@@ -651,7 +665,7 @@ async def process_message(message: discord.Message):
             if used_fallback or not repo_context:
                 await _log_gap(
                     cleaned_query,
-                    "ollama_unavailable" if used_fallback else "no_repo_context",
+                    "ai_provider_unavailable" if used_fallback else "no_repo_context",
                     thread_id=thread.id,
                 )
         except Exception as e:
@@ -673,19 +687,14 @@ async def process_message(message: discord.Message):
             logger.error(f"Error sending to thread {thread.id}: {e}")
 
 
-async def wait_for_ollama():
-    """Wait until Ollama is up and responding."""
-    logger.info("Waiting for Ollama to be ready...")
+async def wait_for_ai_provider():
+    """Wait until the configured AI provider is ready."""
+    logger.info("Waiting for the configured AI provider to be ready...")
     while True:
-        try:
-            async with httpx.AsyncClient(timeout=5.0) as http_client:
-                response = await http_client.get("http://localhost:11434/")
-                if response.status_code == 200:
-                    logger.info("Ollama is ready!")
-                    return
-        except httpx.RequestError:
-            pass
-        logger.info("Ollama not reachable yet. Retrying in 10 seconds...")
+        if await ai_provider.is_ready():
+            logger.info("AI provider is ready!")
+            return
+        logger.info("AI provider not reachable yet. Retrying in 10 seconds...")
         await asyncio.sleep(10)
 
 
@@ -727,7 +736,7 @@ async def on_ready():
         context_sync_task = asyncio.create_task(context_sync_loop())
 
     # Wait for Ollama to be ready before processing the backlog
-    await wait_for_ollama()
+    await wait_for_ai_provider()
 
     logger.info("Checking for missed messages...")
 

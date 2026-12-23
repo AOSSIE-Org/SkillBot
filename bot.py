@@ -44,6 +44,8 @@ SYNC_INTERVAL_HOURS = float(os.getenv('SYNC_INTERVAL_HOURS', '24'))
 BACKLOG_MAX_AGE_HOURS = float(os.getenv('BACKLOG_MAX_AGE_HOURS', '24'))
 # How long to wait for Ollama on startup before giving up on the missed-message check.
 OLLAMA_WAIT_TIMEOUT_SECONDS = float(os.getenv('OLLAMA_WAIT_TIMEOUT_SECONDS', '120'))
+# How long each of those startup checks waits for Ollama to answer.
+OLLAMA_PROBE_TIMEOUT_SECONDS = 5.0
 SKILL_FILE_PATH = os.getenv('SKILL_FILE_PATH', '.clinerules')
 OLLAMA_BASE_URL = "http://localhost:11434"
 OLLAMA_URL = f"{OLLAMA_BASE_URL}/api/generate"
@@ -692,9 +694,10 @@ def _ollama_not_responding_hint(problem: str, status_code: int | None = None) ->
         )
     if problem == "timeout":
         return (
-            f"Ollama at {OLLAMA_BASE_URL} did not answer in time. It may still be "
-            "starting up, or the machine may be under heavy load. Give it a moment, or raise "
-            "OLLAMA_WAIT_TIMEOUT_SECONDS in .env."
+            f"Ollama at {OLLAMA_BASE_URL} did not answer within "
+            f"{OLLAMA_PROBE_TIMEOUT_SECONDS:.0f} seconds on any check. If it is still starting up, raising "
+            "OLLAMA_WAIT_TIMEOUT_SECONDS in .env gives it longer to come up. If it is always this slow, "
+            "the machine is likely overloaded; free up memory or CPU, or restart Ollama."
         )
     if problem == "bad_status":
         return (
@@ -707,14 +710,24 @@ def _ollama_not_responding_hint(problem: str, status_code: int | None = None) ->
     )
 
 
+def _with_default_tag(model: str) -> str:
+    """Ollama treats a model name without a tag as name:latest."""
+    return model if ":" in model.rsplit("/", 1)[-1] else f"{model}:latest"
+
+
 async def _warn_if_model_missing(http_client: httpx.AsyncClient) -> None:
     """Warn at startup if Ollama is up but OLLAMA_MODEL has not been pulled yet."""
     try:
         response = await http_client.get(f"{OLLAMA_BASE_URL}/api/tags")
-        names = {m.get("name", "") for m in response.json().get("models", [])}
+        data = response.json()
     except (httpx.RequestError, ValueError):
         return
-    if not any(n == OLLAMA_MODEL or n.startswith(f"{OLLAMA_MODEL}:") for n in names):
+    models = data.get("models") if isinstance(data, dict) else None
+    if not isinstance(models, list):
+        return  # not the list Ollama returns, so skip the check rather than guess
+    names = {_with_default_tag(m["name"]) for m in models
+             if isinstance(m, dict) and isinstance(m.get("name"), str)}
+    if _with_default_tag(OLLAMA_MODEL) not in names:
         logger.warning(
             f"Ollama is running, but the model '{OLLAMA_MODEL}' is not downloaded, so questions "
             f"will fail. Run `ollama pull {OLLAMA_MODEL}` (or change OLLAMA_MODEL in .env)."
@@ -728,7 +741,7 @@ async def wait_for_ollama():
     problem, status_code = "unknown", None
     while time.monotonic() < deadline:
         try:
-            async with httpx.AsyncClient(timeout=5.0) as http_client:
+            async with httpx.AsyncClient(timeout=OLLAMA_PROBE_TIMEOUT_SECONDS) as http_client:
                 response = await http_client.get(f"{OLLAMA_BASE_URL}/")
                 if response.status_code == 200:
                     logger.info("Ollama is ready!")

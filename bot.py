@@ -739,7 +739,7 @@ async def wait_for_ollama():
     logger.info("Waiting for Ollama to be ready...")
     deadline = time.monotonic() + OLLAMA_WAIT_TIMEOUT_SECONDS
     problem, status_code = "unknown", None
-    while time.monotonic() < deadline:
+    while True:  # the last check runs at the deadline, so the whole wait is used
         try:
             async with httpx.AsyncClient(timeout=OLLAMA_PROBE_TIMEOUT_SECONDS) as http_client:
                 response = await http_client.get(f"{OLLAMA_BASE_URL}/")
@@ -754,13 +754,14 @@ async def wait_for_ollama():
             problem = "timeout"
         except httpx.RequestError:
             problem = "unknown"
-        delay = min(10, deadline - time.monotonic())
-        if delay < 1:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             break
-        logger.info(f"Ollama not reachable yet. Retrying in {delay:.0f} seconds...")
+        delay = min(10, remaining)
+        logger.info(f"Ollama not reachable yet. Retrying in {delay:.1f} seconds...")
         await asyncio.sleep(delay)
     logger.warning(
-        f"Ollama is not responding after {OLLAMA_WAIT_TIMEOUT_SECONDS:.0f} seconds. "
+        f"Ollama is not responding after {OLLAMA_WAIT_TIMEOUT_SECONDS:g} seconds. "
         + _ollama_not_responding_hint(problem, status_code)
     )
     return False

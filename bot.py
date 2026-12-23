@@ -5,6 +5,8 @@ import logging
 import discord
 import httpx
 import asyncio
+import shutil
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from dotenv import load_dotenv
@@ -40,8 +42,16 @@ ORG_NAME = os.getenv('ORG_NAME', '').strip()
 SYNC_INTERVAL_HOURS = float(os.getenv('SYNC_INTERVAL_HOURS', '24'))
 # On startup, answer missed questions only if they are newer than this.
 BACKLOG_MAX_AGE_HOURS = float(os.getenv('BACKLOG_MAX_AGE_HOURS', '24'))
+# How long to wait for Ollama on startup before giving up on the missed-message check.
+OLLAMA_WAIT_TIMEOUT_SECONDS = float(os.getenv('OLLAMA_WAIT_TIMEOUT_SECONDS', '120'))
+if not OLLAMA_WAIT_TIMEOUT_SECONDS >= 0:  # also catches nan, which would make the wait endless
+    logger.warning(f"OLLAMA_WAIT_TIMEOUT_SECONDS must be 0 or more, got {OLLAMA_WAIT_TIMEOUT_SECONDS}; using 120.")
+    OLLAMA_WAIT_TIMEOUT_SECONDS = 120.0
+# How long each of those startup checks waits for Ollama to answer.
+OLLAMA_PROBE_TIMEOUT_SECONDS = 5.0
 SKILL_FILE_PATH = os.getenv('SKILL_FILE_PATH', '.clinerules')
-OLLAMA_URL = "http://localhost:11434/api/generate"
+OLLAMA_BASE_URL = "http://localhost:11434"
+OLLAMA_URL = f"{OLLAMA_BASE_URL}/api/generate"
 # Ollama's own runtime default measured via `ollama ps` on this machine (no num_ctx was set
 # anywhere before this). Made explicit + tunable since it silently caps every request's
 # system+prompt+response budget — raising it costs VRAM/RAM this machine is already tight on.
@@ -673,20 +683,93 @@ async def process_message(message: discord.Message):
             logger.error(f"Error sending to thread {thread.id}: {e}")
 
 
+def _ollama_not_responding_hint(problem: str, status_code: int | None = None) -> str:
+    """Return a user-facing explanation of why Ollama did not respond, and what to do about it."""
+    if problem == "refused" and shutil.which("ollama") is None:
+        return (
+            "Ollama does not seem to be installed (the `ollama` command was not found). "
+            "Install it from https://ollama.com/download, then start it with `ollama serve`."
+        )
+    if problem == "refused":
+        return (
+            f"Nothing is listening at {OLLAMA_BASE_URL}, so Ollama is probably not running. "
+            "Start it in a separate terminal with `ollama serve` (or open the Ollama app)."
+        )
+    if problem == "timeout":
+        return (
+            f"Ollama at {OLLAMA_BASE_URL} did not answer within "
+            f"{OLLAMA_PROBE_TIMEOUT_SECONDS:.0f} seconds on any check. If it is still starting up, raising "
+            "OLLAMA_WAIT_TIMEOUT_SECONDS in .env gives it longer to come up. If it is always this slow, "
+            "the machine is likely overloaded; free up memory or CPU, or restart Ollama."
+        )
+    if problem == "bad_status":
+        return (
+            f"Something at {OLLAMA_BASE_URL} answered with HTTP {status_code}, which does not look "
+            "like Ollama. Check that no other program is using port 11434, or restart Ollama."
+        )
+    return (
+        f"Could not connect to Ollama at {OLLAMA_BASE_URL}. Check that it is installed and "
+        "running, and that a firewall or proxy is not blocking localhost."
+    )
+
+
+def _with_default_tag(model: str) -> str:
+    """Ollama treats a model name without a tag as name:latest."""
+    return model if ":" in model.rsplit("/", 1)[-1] else f"{model}:latest"
+
+
+async def _warn_if_model_missing(http_client: httpx.AsyncClient) -> None:
+    """Warn at startup if Ollama is up but OLLAMA_MODEL has not been pulled yet."""
+    try:
+        response = await http_client.get(f"{OLLAMA_BASE_URL}/api/tags")
+        if response.status_code != 200:
+            return  # Ollama could not list its models, so there is nothing to compare against
+        data = response.json()
+    except (httpx.RequestError, ValueError):
+        return
+    models = data.get("models") if isinstance(data, dict) else None
+    if not isinstance(models, list):
+        return  # not the list Ollama returns, so skip the check rather than guess
+    names = {_with_default_tag(m["name"]) for m in models
+             if isinstance(m, dict) and isinstance(m.get("name"), str)}
+    if _with_default_tag(OLLAMA_MODEL) not in names:
+        logger.warning(
+            f"Ollama is running, but the model '{OLLAMA_MODEL}' is not downloaded, so questions "
+            f"will fail. Run `ollama pull {OLLAMA_MODEL}` (or change OLLAMA_MODEL in .env)."
+        )
+
+
 async def wait_for_ollama():
-    """Wait until Ollama is up and responding."""
+    """Wait until Ollama is up and responding; returns False if it is still down after the timeout."""
     logger.info("Waiting for Ollama to be ready...")
-    while True:
+    deadline = time.monotonic() + OLLAMA_WAIT_TIMEOUT_SECONDS
+    problem, status_code = "unknown", None
+    while True:  # the last check runs at the deadline, so the whole wait is used
         try:
-            async with httpx.AsyncClient(timeout=5.0) as http_client:
-                response = await http_client.get("http://localhost:11434/")
+            async with httpx.AsyncClient(timeout=OLLAMA_PROBE_TIMEOUT_SECONDS) as http_client:
+                response = await http_client.get(f"{OLLAMA_BASE_URL}/")
                 if response.status_code == 200:
                     logger.info("Ollama is ready!")
-                    return
+                    await _warn_if_model_missing(http_client)
+                    return True
+                problem, status_code = "bad_status", response.status_code
+        except httpx.ConnectError:
+            problem = "refused"
+        except httpx.TimeoutException:
+            problem = "timeout"
         except httpx.RequestError:
-            pass
-        logger.info("Ollama not reachable yet. Retrying in 10 seconds...")
-        await asyncio.sleep(10)
+            problem = "unknown"
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        delay = min(10, remaining)
+        logger.info(f"Ollama not reachable yet. Retrying in {delay:.1f} seconds...")
+        await asyncio.sleep(delay)
+    logger.warning(
+        f"Ollama is not responding after {OLLAMA_WAIT_TIMEOUT_SECONDS:g} seconds. "
+        + _ollama_not_responding_hint(problem, status_code)
+    )
+    return False
 
 
 def _sync_context_files():
@@ -727,7 +810,12 @@ async def on_ready():
         context_sync_task = asyncio.create_task(context_sync_loop())
 
     # Wait for Ollama to be ready before processing the backlog
-    await wait_for_ollama()
+    if not await wait_for_ollama():
+        logger.error(
+            "Skipping the missed-message check. The bot is still online and will answer new "
+            "messages once Ollama is up; restart the bot afterwards to also answer the missed ones."
+        )
+        return
 
     logger.info("Checking for missed messages...")
 

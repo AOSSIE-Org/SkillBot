@@ -120,7 +120,7 @@ DISCORD_CHANNEL_ID=your_channel_id
 ORG_NAME=Your Org               # optional: your organization's name, used in the model's instructions
 ```
 
-Other settings, all optional, are described in [`.env.example`](./.env.example): the model (`OLLAMA_MODEL`), its context size (`OLLAMA_NUM_CTX`), and how often docs are refreshed (`SYNC_INTERVAL_HOURS`).
+Other settings, all optional, are described in [`.env.example`](./.env.example): the model (`OLLAMA_MODEL`), its context size (`OLLAMA_NUM_CTX`), how often docs are refreshed (`SYNC_INTERVAL_HOURS`), and how long to wait for Ollama at startup before skipping the missed-message check (`OLLAMA_WAIT_TIMEOUT_SECONDS`).
 
 ### 7. Run
 

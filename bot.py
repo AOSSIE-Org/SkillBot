@@ -44,6 +44,9 @@ SYNC_INTERVAL_HOURS = float(os.getenv('SYNC_INTERVAL_HOURS', '24'))
 BACKLOG_MAX_AGE_HOURS = float(os.getenv('BACKLOG_MAX_AGE_HOURS', '24'))
 # How long to wait for Ollama on startup before giving up on the missed-message check.
 OLLAMA_WAIT_TIMEOUT_SECONDS = float(os.getenv('OLLAMA_WAIT_TIMEOUT_SECONDS', '120'))
+if not OLLAMA_WAIT_TIMEOUT_SECONDS >= 0:  # also catches nan, which would make the wait endless
+    logger.warning(f"OLLAMA_WAIT_TIMEOUT_SECONDS must be 0 or more, got {OLLAMA_WAIT_TIMEOUT_SECONDS}; using 120.")
+    OLLAMA_WAIT_TIMEOUT_SECONDS = 120.0
 # How long each of those startup checks waits for Ollama to answer.
 OLLAMA_PROBE_TIMEOUT_SECONDS = 5.0
 SKILL_FILE_PATH = os.getenv('SKILL_FILE_PATH', '.clinerules')
@@ -719,6 +722,8 @@ async def _warn_if_model_missing(http_client: httpx.AsyncClient) -> None:
     """Warn at startup if Ollama is up but OLLAMA_MODEL has not been pulled yet."""
     try:
         response = await http_client.get(f"{OLLAMA_BASE_URL}/api/tags")
+        if response.status_code != 200:
+            return  # Ollama could not list its models, so there is nothing to compare against
         data = response.json()
     except (httpx.RequestError, ValueError):
         return

@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>SkillBot</title>
+<style>
+  :root { color-scheme: light dark; --bg:#fff; --text:#1c1d21; --soft:#5d616b; --line:#dfe1e6; --panel:#f6f7f9;
+          --accent:#2f5fd0; --on-accent:#fff; --good:#1d7a45; --bad:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1b1c1f; --text:#ececef; --soft:#a4a8b3; --line:#383a41;
+          --panel:#25262a; --accent:#8fb0ff; --on-accent:#10182b; --good:#6fd29a; --bad:#ff9d94; } }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif }
+  main { max-width:440px; margin:0 auto; padding:40px 28px 28px; min-height:100vh; display:flex; flex-direction:column }
+  .step { color:var(--soft); font-size:13px; margin:0 0 6px }
+  h1 { font-size:24px; line-height:1.25; font-weight:600; margin:0 0 8px; text-wrap:balance }
+  p { margin:0 0 16px } .soft { color:var(--soft) } small { font-size:13px }
+  section { display:none } section.on { display:block }
+  button { font:inherit; border-radius:8px; border:1px solid transparent; padding:10px 16px; cursor:pointer }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+  .main { background:var(--accent); color:var(--on-accent); font-weight:600; width:100%; margin-top:8px }
+  .main:disabled { opacity:.55; cursor:default }
+  .link { background:none; border:0; padding:8px 0; color:var(--accent) } .inline { padding:0 }
+  label.field { display:block; font-weight:600; margin:0 0 6px } label.field + p { margin-bottom:8px }
+  input[type=text], select { font:inherit; width:100%; padding:9px 11px; border:1px solid var(--line); border-radius:8px;
+          background:var(--bg); color:inherit; margin-bottom:16px }
+  #repos { border:1px solid var(--line); border-radius:8px; max-height:172px; overflow:auto; margin-bottom:16px }
+  #repos label { display:flex; gap:10px; padding:8px 12px; align-items:baseline } #repos label + label { border-top:1px solid var(--line) }
+  #repos span { overflow-wrap:anywhere }
+  .row { display:flex; justify-content:space-between; align-items:baseline }
+  fieldset { border:0; padding:0; margin:0 0 16px } [hidden] { display:none !important }
+  .hide { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  .card { display:flex; gap:12px; align-items:baseline; border:1px solid var(--line); border-radius:8px; padding:12px 14px; cursor:pointer }
+  .card + .card { margin-top:8px } .card strong, .card .soft { display:block }
+  .card:has(:checked) { border-color:var(--accent); background:var(--panel) }
+  progress { width:100%; height:8px; accent-color:var(--accent) }
+  dl { margin:0 0 16px } dl div { display:flex; justify-content:space-between; gap:16px; padding:10px 0; border-bottom:1px solid var(--line) }
+  dt { color:var(--soft) } dd { margin:0; text-align:right; overflow-wrap:anywhere }
+  .good { color:var(--good) } #error { color:var(--bad); min-height:22px; margin:12px 0 0 }
+  footer { margin-top:auto; padding-top:24px; color:var(--soft); font-size:13px }
+</style>
+<main>
+  <section id="discord">
+    <p class="step">Step 1 of 3</p>
+    <h1>Add SkillBot to your Discord</h1>
+    <p class="soft">Discord opens in your browser. Pick your server and approve.</p>
+    <button class="main" id="add">Add to Discord</button>
+    <button class="link" id="copy">Copy link for your admin</button>
+    <p class="soft"><small>Adding a bot needs the Manage Server permission.</small></p>
+  </section>
+
+  <section id="github">
+    <p class="step">Step 2 of 3</p>
+    <h1>Connected to <span class="server"></span></h1>
+    <p class="soft">Which projects should SkillBot answer questions about?</p>
+    <form id="find">
+      <label class="field" for="address">Your GitHub organization</label>
+      <input type="text" id="address" placeholder="github.com/your-organization" autocomplete="off" spellcheck="false">
+      <button class="main" id="findButton">Continue</button>
+    </form>
+    <div id="choose" hidden>
+      <div class="row"><span class="field" id="count"></span><button class="link" id="all"></button></div>
+      <div id="repos"></div>
+      <label class="field" for="channel">Which Discord channel can people ask in?</label>
+      <p class="soft"><small>These are the channels in <span class="server"></span>. <button class="link inline" id="server" type="button">Use a different server</button></small></p>
+      <select id="channel"></select>
+      <button class="main" id="use">Continue</button>
+      <button class="link" id="back">Use a different organization</button>
+    </div>
+  </section>
+
+  <section id="ai">
+    <p class="step">Step 3 of 3</p>
+    <h1>Set up your AI</h1>
+    <p class="soft">Which AI should write the answers?</p>
+    <fieldset>
+      <legend class="hide">AI</legend>
+      <label class="card"><input type="radio" name="ai" value="ollama">
+        <span><strong>On this computer</strong><span class="soft">Free and private. Uses Ollama, a free AI app, and about 2 GB of space.</span></span></label>
+      <label class="card"><input type="radio" name="ai" value="openrouter">
+        <span><strong>OpenRouter</strong><span class="soft">Gemini, GPT, Claude and others. Nothing to download. You pay OpenRouter for what you use.</span></span></label>
+    </fieldset>
+    <div id="ollama">
+      <p id="aiText" class="soft"></p>
+      <progress id="aiBar" hidden></progress>
+      <button class="main" id="aiButton"></button>
+    </div>
+    <div id="openrouter">
+      <p id="orText" class="soft"></p>
+      <button class="main" id="orConnect"></button>
+      <div id="orModels">
+        <label class="field" for="model">Which one?</label>
+        <select id="model"></select>
+        <button class="main" id="orUse">Continue</button>
+        <button class="link" id="orDisconnect">Disconnect OpenRouter</button>
+      </div>
+    </div>
+    <button class="link" id="aiCancel" hidden>Cancel</button>
+    <p class="soft" id="autoNote"><small>After this, SkillBot starts by itself whenever you sign in to this computer.</small></p>
+  </section>
+
+  <section id="done">
+    <h1 id="doneTitle"></h1>
+    <p class="soft" id="doneText"></p>
+    <dl>
+      <div><dt>Discord server</dt><dd class="server"></dd></div>
+      <div><dt>Where to ask</dt><dd id="where"></dd></div>
+      <div><dt>Projects</dt><dd id="projects"></dd></div>
+      <div><dt>AI</dt><dd id="aiName"></dd></div>
+      <div><dt>Answered since starting</dt><dd id="answered"></dd></div>
+      <div id="autoRow"><dt>Starts when you sign in</dt><dd><span id="auto"></span> · <button class="link inline" id="autoButton"></button></dd></div>
+    </dl>
+    <button class="link" id="change">Change projects or channel</button><br>
+    <button class="link" id="changeAi">Change AI</button>
+  </section>
+
+  <p id="error" role="alert"></p>
+  <footer>Questions and answers pass through SkillBot's service and are deleted once answered. <span id="orNote">With OpenRouter, each question and the matching docs are also sent to OpenRouter and the AI you choose.</span></footer>
+</main>
+<script>
+const $ = id => document.getElementById(id)
+let state = null, found = null, editing = null, shownChannels = '', shownModels = ''
+
+async function press(button, method, ...values) {
+  $('error').textContent = ''
+  button.disabled = true
+  try {
+    const result = await pywebview.api[method](...values)
+    if (result.error) $('error').textContent = result.error
+    return result.error ? null : result
+  } finally { button.disabled = false; refresh() }
+}
+
+function render() {
+  const { server, owner, docs, ollama, openrouter } = state
+  const step = !server ? 'discord' : !owner ? 'github' : editing || (state.ready ? 'done' : 'ai')
+  for (const s of document.querySelectorAll('section')) s.classList.toggle('on', s.id === step)
+  if (server) {
+    for (const e of document.querySelectorAll('.server')) e.textContent = server.name
+    renderChannels()
+  }
+
+  const text = {
+    off: 'Checking this computer…', starting: 'Starting Ollama…',
+    missing: "Ollama isn't on this computer yet. Install it from its official website, then come back here.",
+    stopped: 'Ollama is installed but not running.',
+    no_model: 'One download is left: the AI model, about 2 GB.',
+    downloading: ollama.total ? `Downloading the AI model: ${gb(ollama.done)} of ${gb(ollama.total)} GB` : 'Starting the download…',
+    ready: 'Ollama is ready on this computer.',
+  }
+  const boxes = [...document.querySelectorAll('[name=ai]')]
+  if (!boxes.some(b => b.checked)) boxes.find(b => b.value === (state.ai || 'ollama')).checked = true
+  const picked = boxes.find(b => b.checked).value
+  $('ollama').hidden = picked !== 'ollama'; $('openrouter').hidden = picked !== 'openrouter'
+  $('orNote').hidden = step === 'ai' ? picked !== 'openrouter' : state.ai !== 'openrouter'
+  $('aiCancel').hidden = editing !== 'ai' || !state.ready
+  $('autoNote').hidden = !!editing || state.autostart === null
+
+  $('aiText').textContent = text[ollama.status] || ''
+  $('aiBar').hidden = ollama.status !== 'downloading'
+  if (ollama.total) { $('aiBar').max = ollama.total; $('aiBar').value = ollama.done } else $('aiBar').removeAttribute('value')
+  $('aiButton').textContent = { missing: 'Get Ollama', stopped: 'Start Ollama', no_model: 'Download the model', ready: 'Continue' }[ollama.status] || ''
+  $('aiButton').hidden = !$('aiButton').textContent
+
+  const connected = openrouter.status === 'connected'
+  $('orText').textContent = openrouter.error || (connected ? 'OpenRouter is connected.' : openrouter.status === 'waiting'
+    ? 'Approve SkillBot on the page that opened in your browser.'
+    : 'OpenRouter opens in your browser. Sign in and approve. You can set a spending limit there.')
+  $('orConnect').hidden = connected
+  $('orConnect').textContent = openrouter.status === 'waiting' ? 'Open the page again' : 'Connect with OpenRouter'
+  $('orModels').hidden = !connected
+  const models = JSON.stringify(openrouter.models)
+  if (models !== shownModels) {
+    shownModels = models
+    $('model').replaceChildren(...openrouter.models.map(m => new Option(`${m.name} (about $${m.price.toFixed(2)} per 100 questions)`, m.id)))
+    if (openrouter.models.some(m => m.id === openrouter.model)) $('model').value = openrouter.model
+  }
+  if (!openrouter.models.length) $('orUse').disabled = true
+  else if (!$('orUse').dataset.busy) $('orUse').disabled = false
+
+  if (step === 'done') {
+    const reading = docs && docs.files === null
+    $('doneTitle').textContent = !state.online ? 'Reconnecting…' : reading ? 'Reading your docs…' : 'SkillBot is running'
+    $('doneText').textContent = !state.online ? 'Questions are saved and answered once the connection is back.'
+      : state.answering ? 'Writing an answer now.' : 'Try /ask in your Discord server. ' + (state.can_close ? 'You can close this window.' : 'Keep this window open.')
+    const channel = server.channels.find(c => c.id === server.channel_id)
+    $('where').textContent = channel ? '#' + channel.name : 'Any channel'
+    $('projects').textContent = !docs ? owner : reading ? `${docs.done} of ${docs.total}` : `${docs.total} from ${owner}`
+    const model = openrouter.models.find(m => m.id === openrouter.model)
+    $('aiName').textContent = state.ai === 'ollama' ? 'On this computer (Ollama)' : `${model ? model.name : 'OpenRouter'}${model ? ' (OpenRouter)' : ''}`
+    $('answered').textContent = state.answered
+    $('autoRow').hidden = state.autostart === null
+    $('auto').textContent = state.autostart ? 'Yes' : 'No'
+    $('autoButton').textContent = state.autostart ? 'Turn off' : 'Turn on'
+    $('error').textContent = state.problem || ''
+  }
+}
+const gb = bytes => (bytes / 1e9).toFixed(1)
+
+function renderRepos() {
+  $('find').hidden = !!found; $('choose').hidden = !found
+  if (!found) return
+  $('repos').replaceChildren(...found.repos.map(repo => {
+    const label = document.createElement('label'), box = document.createElement('input'), name = document.createElement('span')
+    box.type = 'checkbox'; box.checked = repo.selected
+    box.onchange = () => { repo.selected = box.checked; countRepos() }
+    name.textContent = repo.name; name.title = repo.about
+    label.append(box, name); return label
+  }))
+  countRepos()
+}
+function renderChannels() {  // only when the server or its channels change, so a choice isn't lost
+  const now = JSON.stringify(state.server)
+  if (now === shownChannels) return
+  shownChannels = now
+  $('channel').replaceChildren(new Option('Any channel', ''),
+    ...state.server.channels.map(c => new Option('#' + c.name, c.id)))
+  $('channel').value = state.server.channel_id || ''
+}
+function countRepos() {
+  const n = found.repos.filter(r => r.selected).length
+  $('count').textContent = `${n} of ${found.repos.length} projects selected`
+  $('all').textContent = n === found.repos.length ? 'Select none' : 'Select all'
+  $('use').disabled = !n
+}
+
+$('add').onclick = $('server').onclick = e => press(e.target, 'add_to_discord')
+$('copy').onclick = async e => {
+  const link = await press(e.target, 'discord_link')
+  if (!link) return
+  await navigator.clipboard.writeText(link.ok)
+  e.target.textContent = 'Copied. It works for 15 minutes.'
+  setTimeout(() => e.target.textContent = 'Copy link for your admin', 4000)
+}
+$('find').onsubmit = async e => {
+  e.preventDefault()
+  const result = await press($('findButton'), 'find_repos', $('address').value)
+  if (result) { found = result.ok; renderRepos() }
+}
+$('all').onclick = () => {
+  const on = found.repos.some(r => !r.selected)
+  found.repos.forEach(r => r.selected = on); renderRepos()
+}
+$('back').onclick = () => { found = null; renderRepos() }
+$('use').onclick = async e => {
+  const chosen = found.repos.filter(r => r.selected)
+  if (await press(e.target, 'use_repos', found.owner, chosen, $('channel').value || null)) {
+    editing = null; found = null; renderRepos(); refresh()
+  }
+}
+$('aiButton').onclick = async e => {
+  const missing = state.ollama.status === 'missing'
+  if (await press(e.target, 'use_ollama') && !missing) { editing = null; refresh() }
+}
+for (const box of document.querySelectorAll('[name=ai]')) box.onchange = () => { $('error').textContent = ''; render() }
+$('orConnect').onclick = e => press(e.target, 'connect_openrouter')
+$('orUse').onclick = async e => {
+  e.target.dataset.busy = 1
+  const done = await press(e.target, 'use_openrouter', $('model').value)
+  delete e.target.dataset.busy
+  if (done) { editing = null; refresh() }
+}
+$('autoButton').onclick = e => press(e.target, 'set_autostart', !state.autostart)
+$('orDisconnect').onclick = e => press(e.target, 'disconnect_openrouter')
+$('aiCancel').onclick = () => { editing = null; $('error').textContent = ''; render() }
+$('changeAi').onclick = () => {
+  editing = 'ai'; $('error').textContent = ''
+  for (const b of document.querySelectorAll('[name=ai]')) b.checked = b.value === state.ai
+  render()
+}
+$('change').onclick = () => { editing = 'github'; $('address').value = 'github.com/' + state.owner; render() }
+
+async function refresh() { state = await pywebview.api.state(); render() }
+window.addEventListener('pywebviewready', () => { refresh(); setInterval(refresh, 1000) })
+</script>
+</html>

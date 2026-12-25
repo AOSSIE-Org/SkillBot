@@ -1,5 +1,6 @@
-discord.py==2.7.1
-httpx==0.28.1
-python-dotenv==1.2.2
-idna==3.22
-beautifulsoup4==4.13.3
+-r relay/requirements.txt
+pywebview==6.2.1
+keyring==25.7.0
+
+# Not used directly: pywebview brings it in, and old versions have known problems.
+bottle==0.13.5

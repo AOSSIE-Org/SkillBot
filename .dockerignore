@@ -1,0 +1,4 @@
+# Only the relay goes into the image, never .env.
+*
+!relay
+**/__pycache__

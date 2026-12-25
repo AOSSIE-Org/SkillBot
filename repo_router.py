@@ -430,10 +430,10 @@ def _extract_stackoverflow_question_id(url: str) -> str | None:
 
 
 def _clean_extracted_url(url: str) -> str:
-    """Strip trailing sentence/markdown punctuation while preserving balanced parentheses."""
+    """Strip trailing sentence and Discord markdown punctuation while preserving balanced parentheses."""
     while url:
         last = url[-1]
-        if last in ".,;:!?'\"<>[]":
+        if last in ".,;:!?'*_~":
             url = url[:-1]
         elif last == ")" and url.count(")") > url.count("("):
             url = url[:-1]
@@ -666,7 +666,9 @@ async def fetch_generic_link_info(url: str, max_chars: int = 800) -> str | None:
 async def extract_and_fetch_external_links(text: str) -> str:
     """Extract URLs from text, fetch GitHub PR/Issue info + allowlisted page content,
     and return enriched context without duplicates."""
-    urls = re.findall(r"https?://[^\s>]+", text)
+    # Stop at characters that are never valid unescaped in a URL, so Discord markdown such as
+    # `url`, ||url|| and [url](url) doesn't get glued onto the link.
+    urls = re.findall(r"https?://[^\s<>\"`|\\^{}\[\]]+", text)
     if not urls:
         return ""
 

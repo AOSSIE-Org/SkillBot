@@ -111,6 +111,21 @@ class WindowsTests(unittest.TestCase):
     def test_closing_before_setup_is_finished_really_closes(self):
         self.assertEqual(self.closing("UserClosing", set_up=False), (False, 0))
 
+    def test_two_keys_in_windows_own_store(self):
+        keys = config.Secrets()  # the real one, under a name of its own
+        self.addCleanup(keys.delete, "relay")
+        self.addCleanup(keys.delete, "openrouter")
+        self.assertIsNone(keys.get("relay"))
+        keys.set("relay", "one")
+        keys.set("openrouter", "two")
+        keys.set("relay", "three")
+        self.assertEqual((keys.get("relay"), keys.get("openrouter")), ("three", "two"))
+        keys.delete("relay")
+        self.assertEqual((keys.get("relay"), keys.get("openrouter")), (None, "two"))
+        keys.delete("relay")  # deleting twice is fine
+        keys.delete("openrouter")
+        self.assertIsNone(keys.get("openrouter"))
+
     def test_removing_deletes_only_skillbots_own_files(self):
         home = config.home()
         for name in ("docs/Org/A/README.md", "logs/skillbot.log", "window/x", "settings.json", "holiday.jpg"):
@@ -119,6 +134,7 @@ class WindowsTests(unittest.TestCase):
         with patch("app.config.keyring") as store:
             config.remove_everything()
         self.assertTrue(store.delete_password.call_args.args[0].startswith("SkillBot test "))
+        self.assertEqual([c.args[1] for c in store.delete_password.call_args_list], ["relay", "openrouter"])
         self.assertEqual([p.name for p in home.iterdir()], ["holiday.jpg"])
 
 

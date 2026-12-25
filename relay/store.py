@@ -20,54 +20,83 @@ class Store:
         self.db.executescript(
             """
             CREATE TABLE IF NOT EXISTS apps (id TEXT PRIMARY KEY, token_hash TEXT UNIQUE NOT NULL, created REAL NOT NULL);
-            CREATE TABLE IF NOT EXISTS links (state_hash TEXT PRIMARY KEY, app_id TEXT NOT NULL, expires REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS links (
+                state_hash TEXT PRIMARY KEY, app_id TEXT NOT NULL, expires REAL NOT NULL, computer TEXT);
             CREATE TABLE IF NOT EXISTS servers (
-                guild_id INTEGER PRIMARY KEY, app_id TEXT UNIQUE NOT NULL, name TEXT NOT NULL, channel_id INTEGER);
+                guild_id INTEGER PRIMARY KEY, app_id TEXT UNIQUE NOT NULL, name TEXT NOT NULL, channel_id INTEGER,
+                computer TEXT);
             CREATE TABLE IF NOT EXISTS questions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id INTEGER NOT NULL, channel_id INTEGER NOT NULL,
                 message_id INTEGER NOT NULL, user_id INTEGER NOT NULL, text TEXT NOT NULL, created REAL NOT NULL);
             """
         )
+        for table in ("links", "servers"):  # a relay.db from before computers had names
+            if "computer" not in {column["name"] for column in self.db.execute(f"PRAGMA table_info({table})")}:
+                self.db.execute(f"ALTER TABLE {table} ADD COLUMN computer TEXT")
 
     # --- apps -------------------------------------------------------------------------------
     def register_app(self) -> str:
         """Create an app and return its secret token. Only the token's hash is stored."""
         token = secrets.token_urlsafe(32)
         with self.db:
-            self.db.execute("INSERT INTO apps VALUES (?, ?, ?)", (secrets.token_hex(8), _hash(token), time.time()))
+            self.db.execute("INSERT INTO apps (id, token_hash, created) VALUES (?, ?, ?)",
+                            (secrets.token_hex(8), _hash(token), time.time()))
         return token
 
     def app_for_token(self, token: str) -> str | None:
         row = self.db.execute("SELECT id FROM apps WHERE token_hash = ?", (_hash(token),)).fetchone()
         return row["id"] if row else None
 
+    def has_app(self, app_id: str) -> bool:
+        return self.db.execute("SELECT 1 FROM apps WHERE id = ?", (app_id,)).fetchone() is not None
+
+    def apps(self) -> list[sqlite3.Row]:
+        """Every app with its server, if it has one. Connected apps come first."""
+        return self.db.execute(
+            "SELECT apps.id, apps.created, servers.name AS server, servers.computer FROM apps "
+            "LEFT JOIN servers ON servers.app_id = apps.id ORDER BY servers.name IS NULL, apps.created").fetchall()
+
+    def remove_app(self, app_id: str) -> bool:
+        """Cancel one app's key and forget its server. False means there is no such app."""
+        with self.db:
+            self.db.execute("DELETE FROM links WHERE app_id = ?", (app_id,))
+            self.db.execute(
+                "DELETE FROM questions WHERE guild_id IN (SELECT guild_id FROM servers WHERE app_id = ?)", (app_id,))
+            self.db.execute("DELETE FROM servers WHERE app_id = ?", (app_id,))
+            return self.db.execute("DELETE FROM apps WHERE id = ?", (app_id,)).rowcount > 0
+
     # --- linking ----------------------------------------------------------------------------
-    def start_link(self, app_id: str) -> str:
+    def start_link(self, app_id: str, computer: str | None = None) -> str:
         state = secrets.token_urlsafe(24)
         with self.db:
             self.db.execute("DELETE FROM links WHERE expires < ? OR app_id = ?", (time.time(), app_id))
-            self.db.execute("INSERT INTO links VALUES (?, ?, ?)", (_hash(state), app_id, time.time() + LINK_SECONDS))
+            self.db.execute("INSERT INTO links (state_hash, app_id, expires, computer) VALUES (?, ?, ?, ?)",
+                            (_hash(state), app_id, time.time() + LINK_SECONDS, computer))
         return state
 
-    def finish_link(self, state: str) -> str | None:
-        """Return the app that started this link. Each link works once."""
+    def finish_link(self, state: str) -> sqlite3.Row | None:
+        """Return the app_id and computer that started this link. Each link works once."""
         with self.db:
             row = self.db.execute(
-                "DELETE FROM links WHERE state_hash = ? RETURNING app_id, expires", (_hash(state),)
+                "DELETE FROM links WHERE state_hash = ? RETURNING app_id, computer, expires", (_hash(state),)
             ).fetchone()
-        return row["app_id"] if row and row["expires"] > time.time() else None
+        return row if row and row["expires"] > time.time() else None
 
     # --- servers ----------------------------------------------------------------------------
-    def link_server(self, guild_id: int, app_id: str, name: str) -> str | None:
+    def link_server(self, guild_id: int, app_id: str, name: str, computer: str | None = None) -> str | None:
         """Connect a server to an app. Returns the app that had the server before, if different."""
         before = self.server(guild_id)
         if before and before["app_id"] == app_id:
+            with self.db:
+                self.db.execute("UPDATE servers SET name = ?, computer = ? WHERE guild_id = ?",
+                                (name, computer, guild_id))
             return None
         with self.db:
             for old in self.db.execute("SELECT guild_id FROM servers WHERE app_id = ?", (app_id,)).fetchall():
                 self.db.execute("DELETE FROM questions WHERE guild_id = ?", (old["guild_id"],))
             self.db.execute("DELETE FROM servers WHERE guild_id = ? OR app_id = ?", (guild_id, app_id))
-            self.db.execute("INSERT INTO servers VALUES (?, ?, ?, NULL)", (guild_id, app_id, name))
+            self.db.execute("INSERT INTO servers (guild_id, app_id, name, computer) VALUES (?, ?, ?, ?)",
+                            (guild_id, app_id, name, computer))
         return before["app_id"] if before else None
 
     def unlink_server(self, guild_id: int) -> str | None:

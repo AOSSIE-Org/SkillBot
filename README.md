@@ -31,6 +31,10 @@ OpenRouter. Nobody copies a token or an API key.
 - **The app** (`app/`) is run by one person in each community. It reads the docs and gets the
   answers from the AI they chose.
 
+Connecting a server ends on a page that shows the computer's name and a six-digit code. The same code is in
+the app's window. Nothing is connected until someone who manages the server has compared them and clicked
+**Connect**, so a link from a stranger can't quietly take over a server.
+
 If the app is off, questions are saved and answered when it is back. [PRIVACY.md](PRIVACY.md) says what
 is kept, and where.
 
@@ -96,7 +100,7 @@ The installed app:
   off in SkillBot or in Windows' own startup settings.
 - starts Ollama when it needs it, if Ollama is the chosen AI.
 - keeps its settings when a newer installer is run over it.
-- deletes its settings, docs and OpenRouter key when it is uninstalled.
+- deletes its settings, docs and keys when it is uninstalled.
 
 ### 4. Keep the relay running on your own computer
 
@@ -116,6 +120,7 @@ Start-ScheduledTask 'SkillBot relay'
 `Unregister-ScheduledTask 'SkillBot relay'` removes it.
 
 `/ask` works only while this computer is on, and only for a SkillBot app on this same computer.
+
 ### 5. Put the relay online
 
 It has to be on all the time, so it needs a host. Any host that runs a `Dockerfile` and keeps a
@@ -149,6 +154,20 @@ On a host the relay reads `PORT`, `RELAY_URL` (its public address) and `DATA_DIR
 kept). Railway sets all of these by itself. `.env` is never uploaded: `.railwayignore` and
 `.dockerignore` let only the relay's own files through.
 
+### 6. Cut off one app
+
+If an app is misused, or its computer is lost, cancel its key. Run this where the relay runs, with the same
+settings:
+
+```sh
+venv/Scripts/python -m relay apps          # every app, with its computer and Discord server
+venv/Scripts/python -m relay remove ID     # cancels one
+```
+
+It stops answering at once, and the running relay disconnects it within seconds. Nobody else notices. That
+computer can only come back if someone who manages a Discord server connects it again. To keep it out of one
+server, the server's admins can also remove SkillBot there.
+
 ## Tests
 
 ```sh
@@ -158,16 +177,6 @@ venv/Scripts/python -m unittest discover -s tests -t .
 They run offline, with stand-ins for Discord, GitHub, Ollama and OpenRouter.
 
 ## Known gaps
-
-These have to be done before the relay is opened to other communities:
-
-- Add a way to cancel one app's key.
-- "Copy link for your admin": show the admin which computer they are connecting before they
-  approve, so nobody can trick them into linking a stranger's app.
-- Move the app's relay token from `settings.json` to the credential store too (`Secrets` in
-  `app/config.py`).
-
-And later:
 
 - Publish the app in the Microsoft Store, or sign the installer. Until then Windows warns people who
   download it that the publisher is unknown. A Store version needs its own way to start

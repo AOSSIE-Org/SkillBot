@@ -2,7 +2,9 @@
 
 import asyncio
 import logging
+import platform
 import threading
+import time
 import webbrowser
 from pathlib import Path
 
@@ -10,7 +12,7 @@ import aiohttp
 
 from . import autostart, openrouter
 from .ai import AIProblem, Ollama, write_answer
-from .config import Config, Secrets
+from .config import Config, Secrets, StoreProblem
 from .docs import Docs, FriendlyError, copy_docs, list_repos
 from .openrouter import OpenRouter
 
@@ -20,6 +22,7 @@ REFRESH_DOCS_SECONDS = 24 * 3600
 RETRY_AI_SECONDS = 30
 RESEND_SECONDS = 120
 RESTART_SECONDS = 5
+LINK_SECONDS = 15 * 60  # how long a link to Discord works, see relay/store.py
 
 
 class Service:
@@ -27,7 +30,12 @@ class Service:
                  openrouter_url: str = openrouter.URL, secrets=None):
         self.folder, self.relay_url, self.ollama_url = folder, relay_url.rstrip("/"), ollama_url
         self.openrouter_url = openrouter_url
-        self.config, self.secrets = Config(folder), secrets or Secrets()
+        self.config, self.secrets = Config(folder), Secrets() if secrets is None else secrets
+        self.token: str | None = None  # this app's key for the relay
+        self.new_token: str | None = None  # received, but not saved yet
+        self.registering = asyncio.Lock()
+        self.code: str | None = None  # shown here and on the page where the link is confirmed
+        self.code_until = 0.0
         self.openrouter: OpenRouter | None = None
         self.connecting: asyncio.Task | None = None
         self.ai_changed = asyncio.Event()
@@ -59,7 +67,7 @@ class Service:
 
     def snapshot(self) -> dict:
         return {**self.state, "ai": self.config.get("ai"), "ready": self.ai is not None,
-                "autostart": autostart.is_on()}
+                "autostart": autostart.is_on(), "code": self.code if time.monotonic() < self.code_until else None}
 
     # --- running ------------------------------------------------------------------------------
     def start_thread(self) -> None:
@@ -111,33 +119,65 @@ class Service:
         wait = 1
         while True:
             try:
-                await self.ensure_registered()
-                headers = {"Authorization": f"Bearer {self.config['token']}"}
+                headers = {"Authorization": f"Bearer {await self.ensure_registered()}"}
                 async with self.session.ws_connect(f"{self.relay_url}/api/connect", headers=headers,
                                                    heartbeat=30) as socket:
-                    self.socket, self.state["online"], wait = socket, True, 1
+                    self.socket, self.state["online"], self.state["problem"], wait = socket, True, None, 1
                     async for message in socket:
                         if message.type == aiohttp.WSMsgType.TEXT:
                             await self.on_message(message.json())
             except aiohttp.WSServerHandshakeError as e:
                 if e.status == 401:  # the relay no longer knows this app, so start again
-                    self.config.save(token=None)
+                    await self.forget_token()
                     self.state["server"] = None
+            except StoreProblem as e:
+                self.state["problem"] = str(e)
             except (aiohttp.ClientError, TimeoutError, OSError):
                 pass
             self.socket, self.state["online"] = None, False
             await asyncio.sleep(wait)
             wait = min(wait * 2, 60)
 
-    async def ensure_registered(self) -> None:
-        if not self.config.get("token"):
-            async with self.session.post(f"{self.relay_url}/api/register") as response:
-                response.raise_for_status()
-                self.config.save(token=(await response.json())["token"])
+    async def ensure_registered(self) -> str:
+        """Returns this app's key for the relay. The first time, it asks the relay for one."""
+        async with self.registering:
+            if not self.token:
+                # If the store can't be read, this raises. Asking for a new key instead would
+                # disconnect the Discord server for good.
+                self.token = await self.load_token()
+            if not self.token:
+                if not self.new_token:
+                    async with self.session.post(f"{self.relay_url}/api/register") as response:
+                        response.raise_for_status()
+                        self.new_token = (await response.json())["token"]
+                await asyncio.to_thread(self.secrets.set, "relay", self.new_token)
+                self.token, self.new_token = self.new_token, None
+            return self.token
+
+    async def load_token(self) -> str | None:
+        """Early versions kept the key in settings.json. Move it, and keep using it there if that fails."""
+        old = self.config.get("token")
+        if not old:
+            return await asyncio.to_thread(self.secrets.get, "relay")
+        try:
+            await asyncio.to_thread(self.secrets.set, "relay", old)
+        except StoreProblem:
+            return old
+        del self.config["token"]
+        self.config.save()
+        return old
+
+    async def forget_token(self) -> None:
+        self.token = None
+        if self.config.pop("token", None):
+            self.config.save()
+        await asyncio.to_thread(self.secrets.delete, "relay")
 
     async def on_message(self, data: dict) -> None:
         if data["type"] == "server":
             self.state["server"] = data["server"]
+        elif data["type"] == "linked":
+            self.code = None
         elif data["type"] == "question":
             if data["id"] in self.answers:  # written earlier, but the connection dropped
                 await self.send_answer(data["id"])
@@ -298,7 +338,10 @@ class Service:
         self.choose_ai("ollama")
 
     async def load_openrouter(self) -> None:
-        key = await asyncio.to_thread(self.secrets.get, "openrouter")
+        try:
+            key = await asyncio.to_thread(self.secrets.get, "openrouter")
+        except StoreProblem as e:
+            key, self.state["openrouter"]["error"] = None, str(e)
         if key:
             self.state["openrouter"]["status"] = "connected"
             if self.config.get("model"):
@@ -315,9 +358,7 @@ class Service:
         shown.update(status="waiting", error=None)
         try:
             key = await openrouter.connect(self.session, webbrowser.open, self.openrouter_url)
-            if not await asyncio.to_thread(self.secrets.set, "openrouter", key):
-                raise FriendlyError("This computer's password store isn't available, so SkillBot can't save the "
-                                    "connection safely.")
+            await asyncio.to_thread(self.secrets.set, "openrouter", key)
             shown["status"] = "connected"
         except TimeoutError:
             shown.update(status="off", error="The approval page expired. Please try again.")
@@ -345,12 +386,16 @@ class Service:
 
     # --- buttons in the window ------------------------------------------------------------------
     async def discord_link(self) -> str:
+        """A link that connects a Discord server to this computer. The page that confirms it shows
+        this computer's name and the same code as the window."""
         try:
-            await self.ensure_registered()
-            async with self.session.post(f"{self.relay_url}/api/link", headers={
-                    "Authorization": f"Bearer {self.config['token']}"}) as response:
+            headers = {"Authorization": f"Bearer {await self.ensure_registered()}"}
+            async with self.session.post(f"{self.relay_url}/api/link", headers=headers,
+                                         json={"name": platform.node()}) as response:
                 response.raise_for_status()
-                return (await response.json())["url"]
+                link = await response.json()
+            self.code, self.code_until = link.get("code"), time.monotonic() + LINK_SECONDS
+            return link["url"]
         except (aiohttp.ClientError, TimeoutError, OSError):
             raise FriendlyError("SkillBot's service can't be reached right now. Try again in a minute.") from None
 

@@ -39,7 +39,8 @@ status, and it does not ask for the Server Members or Presence intents.
   the operator's machine and is not committed to git.
 - **Question queue (`queue_state.json`).** So that a restart loses no question, the bot saves the
   Discord message ID and channel ID of each waiting question, and the message IDs of recent
-  finished ones. It does not save the text, your user ID or your username. IDs of finished
+  finished ones. While it opens a GitHub issue you asked for, it also saves the link to that
+  issue. It does not save the text, your user ID or your username. IDs of finished
   questions older than `BACKLOG_MAX_AGE_HOURS` are removed when the bot starts or reconnects. The
   file stays on the operator's machine and is not committed to git.
 - **Console logs.** While running, the bot prints each question it handles, with the author's

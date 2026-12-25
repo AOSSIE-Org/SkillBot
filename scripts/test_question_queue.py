@@ -150,6 +150,11 @@ def recorder():
     return seen, process
 
 
+def refused(status=403):
+    kind = discord.Forbidden if status == 403 else discord.HTTPException
+    return kind(Mock(status=status, reason=""), "refused")
+
+
 def gap_reasons(folder):
     path = folder / "gap_log.json"
     return [e["reason"] for e in json.loads(path.read_text(encoding="utf-8"))] if path.exists() else []
@@ -300,14 +305,27 @@ async def section_4_model_failure_reaches_queue(folder):
             patch.object(bot, "get_repo_full_name", return_value="org/Demo"),
             patch.object(bot, "extract_and_fetch_external_links", AsyncMock(return_value="")),
             patch.object(bot, "load_repo_context", return_value="--- README.md ---\ninstall it"),
-            patch.object(bot, "generate_ollama_response", AsyncMock(return_value=("unavailable", True))),
+            patch.object(bot, "generate_ollama_response", AsyncMock(return_value=("unavailable", True))) as model,
         ):
             try:
                 await process(question)
                 raised = False
             except bot.ModelUnavailable:
                 raised = True
-        check(f"{label}: raises ModelUnavailable, sends nothing", raised and thread.send.await_count == 0)
+            check(f"{label}: raises ModelUnavailable, sends nothing", raised and thread.send.await_count == 0)
+
+            model.return_value = ("TITLE: a\nBODY: b", False)
+            with (
+                patch.object(thread, "send", AsyncMock(side_effect=refused())),
+                patch.object(bot, "create_github_issue", AsyncMock(return_value="https://issue")),
+                patch.object(bot, "question_queue", QuestionQueue(folder / "queue_state.json")),
+            ):
+                try:
+                    await process(question)
+                    raised = False
+                except discord.Forbidden:
+                    raised = True
+            check(f"{label}: a reply Discord refuses is reported, not swallowed", raised)
 
 
 async def section_5_robustness(folder):
@@ -357,9 +375,180 @@ async def section_5_robustness(folder):
         check(f"unreadable queue file {text!r} starts empty", QuestionQueue(state).leftovers() == [])
 
 
+async def section_6_delivery(folder):
+    print("\n--- 6. Replies that can't be delivered ---")
+    server = FakeDiscord()
+    question, other = server.post(10), server.post(9)
+    blocked, seen = True, []
+
+    async def process(message):
+        if blocked and message is question:
+            raise refused()
+        seen.append(message.id)
+
+    async with bot_run(server, folder, process):
+        await bot.on_message(question)
+        await bot.on_message(other)
+        await drained()
+        check("an undelivered answer isn't marked as done and doesn't block others",
+              seen == [other.id] and bot.question_queue.leftovers() == [(question.id, CHANNEL_ID)])
+        blocked = False
+        await bot.queue_missed_questions()
+        await drained()
+        check("it is answered after the next reconnect", seen == [other.id, question.id], str(seen))
+
+        broken, good = server.post(8), server.post(7)
+
+        async def fails(message):
+            if message is broken:
+                raise RuntimeError("boom")
+            seen.append(message.id)
+
+        with patch.object(bot, "process_message", fails), patch.object(bot, "GAP_LOG_PATH", folder):
+            await bot.on_message(broken)
+            await bot.on_message(good)
+            await drained()
+        check("an unwritable gap log doesn't stop the worker", seen[-1] == good.id)
+
+
+async def section_7_recovery(folder):
+    print("\n--- 7. Finding what was missed ---")
+    long_ago = discord.utils.time_snowflake(datetime.now(timezone.utc) - timedelta(hours=20))
+    server = FakeDiscord()
+    parent = server.post(100)
+    thread = server.open_thread(parent)
+    never_seen = server.post(50, "missed", thread=thread)
+    server.post(40, "answer to someone else", author=BOT_USER, thread=thread)
+    seen, process = recorder()
+    async with bot_run(server, folder, process):
+        bot.question_queue.since = long_ago
+        bot.question_queue.finish(parent.id)
+        await bot.queue_missed_questions()
+        await drained()
+    check("a missed thread question is answered even if the bot replied to a later one", seen == [never_seen.id])
+
+    older, live = server.post(30), server.post(1)
+    server.messages.remove(live)
+    history = server.channel.history
+
+    def live_during_scan(**kwargs):
+        async def iterate():
+            await bot.on_message(live)
+            for _ in range(20):
+                await asyncio.sleep(0)
+            async for m in history(**kwargs):
+                yield m
+
+        return iterate()
+
+    server.channel.history = live_during_scan
+    seen, process = recorder()
+    async with bot_run(server, folder, process):
+        await asyncio.sleep(0)  # the worker is already waiting for a question
+        await bot.queue_missed_questions()
+        await drained()
+    check("one that arrives during the scan waits for older ones", seen == [older.id, live.id], str(seen))
+
+    (folder / "queue_state.json").unlink()
+    server = FakeDiscord()
+    busy = server.post(100)
+    thread = server.open_thread(busy)
+    for i in range(20):
+        server.post(90 - i, author=SimpleNamespace(id=3, bot=True), thread=thread)
+    server.post(50, "answer", author=BOT_USER, thread=thread)
+    seen, process = recorder()
+    async with bot_run(server, folder, process):
+        await bot.queue_missed_questions()
+        await drained()
+    check("without a record, an answer after 20 other messages is still found", seen == [], str(seen))
+
+
+async def section_8_leftovers(folder):
+    print("\n--- 8. Leftovers from the previous run ---")
+    server = FakeDiscord()
+    elsewhere = Mock(spec=discord.TextChannel, id=200)
+    edited, hidden = server.post(10), server.post(9)
+    for m in (edited, hidden):
+        server.messages.remove(m)
+        m.channel, m.mentions = elsewhere, [BOT_USER]
+    elsewhere.fetch_message = AsyncMock(side_effect=lambda i: edited if i == edited.id else hidden)
+    server.client.get_channel = lambda i: elsewhere if i == 200 else None
+
+    async def hang(message):
+        await asyncio.Event().wait()
+
+    async with bot_run(server, folder, hang):
+        await bot.on_message(edited)
+        await bot.on_message(hidden)
+
+    edited.mentions = []
+
+    def no_access(message_id):
+        if message_id == hidden.id:
+            raise refused()
+        return edited
+
+    seen, process = recorder()
+    async with bot_run(server, folder, process):
+        with patch.object(elsewhere, "fetch_message", AsyncMock(side_effect=no_access)):
+            await bot.queue_missed_questions()
+            await drained()
+        check("a message that no longer mentions the bot is dropped", bot.question_queue.is_known(edited.id)
+              and seen == [] and bot.question_queue.leftovers() == [(hidden.id, 200)])
+        await bot.queue_missed_questions()
+        await drained()
+        check("one the bot temporarily can't read is answered later", seen == [hidden.id], str(seen))
+
+    state = folder / "queue_state.json"
+    state.write_text("{broken", encoding="utf-8")
+    QuestionQueue(state)
+    check("an unreadable queue file is kept", (folder / "queue_state.unreadable").read_text(encoding="utf-8") == "{broken")
+
+
+async def section_9_issues(folder):
+    print("\n--- 9. One GitHub issue per request ---")
+    server = FakeDiscord()
+    thread = server.open_thread(server.post(10))
+    request = server.post(5, "create an issue for this", thread=thread)
+    state = folder / "queue_state.json"
+    create = AsyncMock(return_value="https://issue/1")
+
+    async def ask():
+        # A new queue each time, as after a restart.
+        with (
+            patch.object(bot, "question_queue", QuestionQueue(state)),
+            patch.object(bot, "get_repo_full_name", return_value="org/Demo"),
+            patch.object(bot, "_build_conversation_context", AsyncMock(return_value="it crashes")),
+            patch.object(bot, "generate_ollama_response", AsyncMock(return_value=("TITLE: a\nBODY: b", False))),
+            patch.object(bot, "create_github_issue", create),
+        ):
+            await bot.handle_issue_creation_request(thread, PERSON, "Demo", request.content, request)
+
+    thread.send.side_effect = refused(500)
+    try:
+        await ask()
+    except discord.HTTPException:
+        pass
+    thread.send.side_effect = None
+    await ask()
+    check("if the link could not be posted, the retry posts it without a second issue",
+          create.await_count == 1 and thread.send.await_args.args[0] == "Opened: https://issue/1")
+
+    state.unlink()
+    create.side_effect = asyncio.CancelledError  # the bot is stopped while GitHub creates it
+    try:
+        await ask()
+    except asyncio.CancelledError:
+        pass
+    await ask()
+    check("if the bot stopped while opening it, it asks to check instead of opening another",
+          create.await_count == 2 and "may already exist" in thread.send.await_args.args[0])
+
+
 async def main():
     for section in (section_1_missed_while_offline, section_2_crash, section_3_model_down,
-                    section_4_model_failure_reaches_queue, section_5_robustness):
+                    section_4_model_failure_reaches_queue, section_5_robustness, section_6_delivery,
+                    section_7_recovery, section_8_leftovers, section_9_issues):
         with tempfile.TemporaryDirectory() as folder:
             await section(Path(folder))
     print(f"\n{PASSED} passed, {FAILED} failed")

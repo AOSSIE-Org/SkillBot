@@ -335,5 +335,4 @@ repos/
 # Written by the bot at runtime: questions it could not answer
 gap_log.json
 # Written by the bot at runtime: questions waiting for an answer
-queue_state.json
-queue_state.tmp
+queue_state.*

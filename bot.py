@@ -2,6 +2,7 @@ import os
 import re
 import json
 import logging
+import aiohttp
 import discord
 import httpx
 import asyncio
@@ -76,6 +77,9 @@ ollama_lock = asyncio.Lock()
 
 question_queue = QuestionQueue(QUEUE_STATE_PATH)
 
+# What discord.py raises when a message can't be delivered: refused by Discord, or no connection.
+DELIVERY_ERRORS = (discord.HTTPException, aiohttp.ClientError, asyncio.TimeoutError)
+
 
 class ModelUnavailable(Exception):
     """The local model gave no answer, so the question should be tried again later."""
@@ -119,6 +123,8 @@ def _save_gap_log(entries):
 gap_log_lock = asyncio.Lock()
 
 async def _log_gap(query, reason, thread_id=None):
+ """Record a question the bot could not answer. Never raises: a full disk or a locked file
+ must not stop the bot from answering."""
  async with gap_log_lock:
     entry = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -127,9 +133,13 @@ async def _log_gap(query, reason, thread_id=None):
     }
     if thread_id:
         entry["thread_id"] = thread_id
-    entries = _load_gap_log()
-    entries.append(entry)
-    _save_gap_log(entries)
+    try:
+        entries = _load_gap_log()
+        entries.append(entry)
+        _save_gap_log(entries)
+    except Exception:
+        logger.exception(f"Could not write {GAP_LOG_PATH}, entry lost: {entry}")
+        return
     logger.info(f"Gap logged: {reason} — query: {query[:80]}")
 
 
@@ -378,6 +388,17 @@ async def handle_issue_creation_request(
         )
         return
 
+    # Set if an earlier attempt was interrupted. Never open a second issue for the same request.
+    earlier_issue = question_queue.issue_for(message.id)
+    if earlier_issue is not None:
+        await thread.send(
+            f"Opened: {earlier_issue}"
+            if earlier_issue
+            else "I was interrupted while opening this issue, so it may already exist. Please check "
+            f"https://github.com/{repo_full_name}/issues before asking again."
+        )
+        return
+
     # The trigger message itself ("create an issue for this") rarely contains the actual
     # problem — pull the last 3-4 messages so the real description is in view.
     context_text = await _build_conversation_context(thread, author, cleaned_query, message)
@@ -416,8 +437,10 @@ async def handle_issue_creation_request(
 
     body_with_attribution = f"{body}\n\n---\n_Requested by @{author.display_name} via Discord._"
 
+    question_queue.record_issue(message.id)
     issue_url = await create_github_issue(repo_full_name, title[:256], body_with_attribution)
     if issue_url:
+        question_queue.record_issue(message.id, issue_url)
         await thread.send(f"Opened: {issue_url}")
     else:
         await thread.send("Something went wrong creating the issue — please open it manually or ask a maintainer.")
@@ -516,7 +539,8 @@ def should_answer(message: discord.Message) -> bool:
 async def process_message(message: discord.Message):
     """Answer a single queued message: new messages in the main channel spawn a thread,
     messages in existing threads continue the conversation there.
-    Raises ModelUnavailable if the local model gave no answer."""
+    Raises ModelUnavailable if the local model gave no answer, and one of DELIVERY_ERRORS if
+    the reply could not be sent. Returning normally means the question is dealt with."""
     is_in_thread = isinstance(message.channel, discord.Thread)
     author = message.author
     cleaned_query = clean_bot_mention(message.content)
@@ -533,6 +557,7 @@ async def process_message(message: discord.Message):
         thread = message.channel
         if thread.archived or thread.locked:
             logger.warning(f"Thread {thread.id} is archived/locked — cannot respond")
+            await _log_gap(cleaned_query, "thread_closed", thread_id=thread.id)
             return
 
     mapped_repo, match_method, cached_context = await _resolve_repo(message, cleaned_query, available_repos)
@@ -544,13 +569,10 @@ async def process_message(message: discord.Message):
         thread_prefix = mapped_repo if mapped_repo else "Unassigned"
         thread = await _get_or_create_thread(message, channel, thread_prefix)
         if not thread:
+            await message.reply(
+                "I couldn't create a thread to answer your question. Please ask a maintainer for help."
+            )
             await _log_gap(cleaned_query, "thread_creation_failed")
-            try:
-                await message.reply(
-                    "I couldn't create a thread to answer your question. Please ask a maintainer for help."
-                )
-            except Exception:
-                pass
             return
 
     # If repository is still not determined, request clarification using .clinerules skill context
@@ -571,11 +593,8 @@ async def process_message(message: discord.Message):
                 )
             if used_fallback:
                 raise ModelUnavailable(thread, response_text)
-            try:
-                await send_long(thread, response_text)
-                logger.info("📤 Clarification response sent to thread successfully [HTTP 200 OK]")
-            except Exception as e:
-                logger.error(f"Error sending fallback clarification to thread {thread.id}: {e}")
+            await send_long(thread, response_text)
+            logger.info("📤 Clarification response sent to thread successfully [HTTP 200 OK]")
         else:
             await send_clarification_request(thread, available_repos)
             logger.info("📤 Default project list clarification sent to thread [HTTP 200 OK]")
@@ -677,7 +696,7 @@ async def process_message(message: discord.Message):
 
             if not repo_context:
                 await _log_gap(cleaned_query, "no_repo_context", thread_id=thread.id)
-        except ModelUnavailable:
+        except (ModelUnavailable, *DELIVERY_ERRORS):
             raise
         except Exception as e:
             logger.error(
@@ -690,12 +709,7 @@ async def process_message(message: discord.Message):
                 cleaned_query, f"processing_error: {e}", thread_id=thread.id
             )
 
-        try:
-            await send_long(thread, response_text)
-        except discord.Forbidden:
-            logger.error(f"Cannot send message to thread {thread.id}")
-        except discord.HTTPException as e:
-            logger.error(f"Error sending to thread {thread.id}: {e}")
+        await send_long(thread, response_text)
 
 
 def _ollama_not_responding_hint(problem: str, status_code: int | None = None) -> str:
@@ -844,12 +858,22 @@ async def answer_queued_questions():
                     if retrying
                     else e.user_message
                 )
-            except discord.HTTPException as send_error:
+            except DELIVERY_ERRORS as send_error:
                 logger.error(f"Error sending to thread {e.thread.id}: {send_error}")
             if retrying:
                 question_queue.retry(message)
                 continue
             await _log_gap(query, "ollama_unavailable", thread_id=e.thread.id)
+        except DELIVERY_ERRORS as e:
+            logger.error(f"Could not send the answer to message {message.id}: {e!r}")
+            attempts[message.id] = attempts.get(message.id, 0) + 1
+            if attempts[message.id] < MAX_ANSWER_ATTEMPTS:
+                question_queue.retry(message)
+            else:
+                # Not finished: tried again after the next (re)connect, until it is too old.
+                del attempts[message.id]
+                question_queue.set_aside(message.id)
+            continue
         except Exception as e:
             # One bad question must not stop the ones behind it.
             logger.exception(f"Could not answer message {message.id}")
@@ -866,45 +890,67 @@ async def _bot_replied_in_thread_of(message: discord.Message) -> bool | None:
         return False
     try:
         thread = await client.fetch_channel(message.id)  # a thread has the ID of its first message
-        async for reply in thread.history(limit=15, oldest_first=True):
+        async for reply in thread.history(limit=None, oldest_first=True):
             if reply.author.id == client.user.id:
                 return True
     except discord.NotFound:
         return False  # the thread was deleted
-    except discord.HTTPException as e:
+    except DELIVERY_ERRORS as e:
         logger.warning(f"Could not check the thread of message {message.id}, leaving it for the next scan: {e}")
         return None
     return False
 
 
-async def _queue_leftovers() -> None:
-    """Queue again what the previous run received but did not finish."""
+async def _queue_leftovers(cutoff: datetime) -> None:
+    """Queue again what was received but not finished, by the previous run or this one."""
     for message_id, channel_id in question_queue.leftovers():
         try:
             channel = client.get_channel(channel_id) or await client.fetch_channel(channel_id)
             message = await channel.fetch_message(message_id)
-        except (discord.NotFound, discord.Forbidden):
-            question_queue.finish(message_id)  # deleted, or no longer visible to the bot
+        except discord.NotFound:
+            question_queue.finish(message_id)  # deleted
             continue
-        except discord.HTTPException as e:
-            logger.warning(f"Could not load message {message_id}, keeping it for the next start: {e}")
+        except DELIVERY_ERRORS as e:
+            # Includes missing permission, which may come back.
+            if discord.utils.snowflake_time(message_id) < cutoff:
+                logger.warning(f"Giving up on message {message_id}, too old and still not readable: {e}")
+                question_queue.finish(message_id)
+            else:
+                logger.warning(f"Could not load message {message_id}, keeping it for the next scan: {e}")
             continue
-        question_queue.add(message)
+        if should_answer(message):
+            question_queue.add(message)
+        else:
+            question_queue.finish(message_id)  # edited since, and no longer meant for the bot
+
+
+scan_lock = asyncio.Lock()
 
 
 async def queue_missed_questions() -> None:
-    """Queue the recent questions, in the channel and in its threads, that nobody answered while
-    the bot was offline."""
+    """Queue the recent questions, in the channel and in its threads, that the bot missed while
+    it was offline. Answers wait until this is done, so the oldest question comes first."""
+    async with scan_lock:
+        question_queue.pause()
+        try:
+            await _scan_for_missed_questions()
+        finally:
+            question_queue.resume()
+
+
+async def _scan_for_missed_questions() -> None:
     cutoff = oldest_answerable()
     question_queue.forget_before(cutoff)
-    await _queue_leftovers()
+    await _queue_leftovers(cutoff)
 
     channel = await client.fetch_channel(DISCORD_CHANNEL_ID_INT)
     missed, answered = [], []
 
+    # The queue records every question it sees, so an unrecorded one was missed. Only for messages
+    # from before the record began does the bot have to guess from its replies.
     async for message in channel.history(limit=None, after=cutoff, oldest_first=True):
         if should_answer(message) and not question_queue.is_known(message.id):
-            replied = await _bot_replied_in_thread_of(message)
+            replied = message.id < question_queue.since and await _bot_replied_in_thread_of(message)
             if replied is not None:
                 (answered if replied else missed).append(message)
 
@@ -914,16 +960,16 @@ async def queue_missed_questions() -> None:
             continue
         try:
             recent = [m async for m in thread.history(limit=None, after=cutoff, oldest_first=True)]
-        except discord.HTTPException as e:
+        except DELIVERY_ERRORS as e:
             logger.warning(f"Could not check thread {thread.id} for missed questions: {e}")
             continue
         last_reply_id = max((m.id for m in recent if m.author.id == client.user.id), default=0)
         for message in recent:
             if should_answer(message) and not question_queue.is_known(message.id):
-                # Only unknown messages get here, e.g. on the first start with a queue file.
-                (answered if message.id < last_reply_id else missed).append(message)
+                replied = message.id < min(question_queue.since, last_reply_id)
+                (answered if replied else missed).append(message)
 
-    # Skip what arrived live, and was queued, while the scan was running.
+    # Skip what arrived live, and was queued, during the scan.
     question_queue.finish(*(m.id for m in answered if not question_queue.is_known(m.id)))
     added = sum(question_queue.add(m) for m in sorted(missed, key=lambda m: m.id))
     logger.info(f"Found {added} missed question(s). {len(question_queue)} in the queue.")

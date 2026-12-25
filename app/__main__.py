@@ -15,7 +15,7 @@ if sys.stdout is None:  # the installed app has no console, and some libraries e
 
 import webview
 
-from . import autostart
+from . import autostart, msstore
 from .config import ICON, app_name, home, relay_url, remove_everything
 from .service import Service
 from .window import Buttons, UI
@@ -46,6 +46,8 @@ def main() -> None:
             return
 
     start_log()
+    if msstore.family():
+        msstore.restart_after_update()
     service = Service(home(), relay_url())
     service.start_thread()
     window = webview.create_window("SkillBot", str(UI), js_api=Buttons(service), width=520, height=720,

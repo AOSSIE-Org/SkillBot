@@ -114,7 +114,8 @@
       <div id="autoRow"><dt>Starts when you sign in</dt><dd><span id="auto"></span> · <button class="link inline" id="autoButton"></button></dd></div>
     </dl>
     <button class="link" id="change">Change projects or channel</button><br>
-    <button class="link" id="changeAi">Change AI</button>
+    <button class="link" id="changeAi">Change AI</button><br>
+    <button class="link" id="report">Report a wrong or harmful answer</button>
   </section>
 
   <p class="soft" id="codeNote" hidden>Your code is <strong id="code"></strong>. After Discord, a page asks to connect this computer, and it must show the same code. If your admin does that part, they will ask you for it.</p>
@@ -273,6 +274,7 @@ $('orUse').onclick = async e => {
   if (done) { editing = null; refresh() }
 }
 $('autoButton').onclick = e => press(e.target, 'set_autostart', !state.autostart)
+$('report').onclick = e => press(e.target, 'report_answer')
 $('orDisconnect').onclick = e => press(e.target, 'disconnect_openrouter')
 $('aiCancel').onclick = () => { editing = null; $('error').textContent = ''; render() }
 $('changeAi').onclick = () => {

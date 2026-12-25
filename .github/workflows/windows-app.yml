@@ -1,0 +1,60 @@
+# Tests the app on Windows and builds the installer and the Microsoft Store package. On clean computers, it
+# installs, uses, updates and removes that package, and runs Microsoft's own tests for Store apps on it.
+name: Windows app
+
+on:
+  pull_request:
+    paths: ["app/**", "installer/**", "relay/**", "tests/**", "requirements*.txt", ".github/workflows/windows-app.yml"]
+  workflow_dispatch:
+    inputs:
+      relay:
+        description: "The relay's https:// address. Leave it out for a build that only works next to its own relay."
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: ${{ matrix.name }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Tests
+            run: python -m unittest discover -s tests -t .
+          - name: Use the Store package
+            run: python installer/build.py --store && python installer/store/check.py use
+          - name: Microsoft's tests
+            run: python installer/build.py --store && python installer/store/check.py certify
+          - name: Build
+            run: python installer/build.py --relay "$env:RELAY" --store && python installer/build.py --relay "$env:RELAY"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: "**/requirements*.txt"
+      - run: python -m pip install -r requirements-build.txt
+      - name: ${{ matrix.name }}
+        run: ${{ matrix.run }}
+        env:
+          RELAY: ${{ inputs.relay || 'http://localhost:8787' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && matrix.name != 'Tests'
+        with:
+          name: ${{ matrix.name == 'Build' && 'SkillBot for Windows' || matrix.name }}
+          path: |
+            ${{ matrix.name == 'Build' && 'dist/SkillBot*.*' || 'dist/check/*.png' }}
+            dist/check/*.xml
+          if-no-files-found: ignore
+          retention-days: 14

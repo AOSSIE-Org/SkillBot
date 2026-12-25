@@ -73,6 +73,23 @@ The installed app:
 - keeps its settings when a newer installer is run over it.
 - deletes its settings, docs and keys when it is uninstalled.
 
+#### For the Microsoft Store
+
+```sh
+winget install Microsoft.WindowsSDK.10.0.26100
+venv/Scripts/python installer/build.py --store --relay https://your-relay.example.org
+```
+
+This makes `dist/SkillBot.msix`. Windows only installs it once the Store has signed it. On every pull request, the
+**Windows app** job on GitHub signs one with a test certificate, and installs, uses, updates and removes it. What to
+enter in the Store is in [`installer/store/listing.md`](./installer/store/listing.md).
+
+`app/msstore.py` has what is different in that version: its folder, its keys and its automatic start.
+
+An update that arrives while the app runs can wait until its next start, which the job checks. If an update closes the
+app instead, Microsoft's documentation says the Store starts it again. Packages installed by hand don't show this, so
+check it with the first update in the Store.
+
 ### 4. Keep the relay running on your own computer
 
 This makes Windows start the relay when you sign in, without a window. Run it in PowerShell from this
@@ -149,6 +166,6 @@ They run offline, with stand-ins for Discord, GitHub, Ollama and OpenRouter.
 
 ## Planned
 
-- The app in the Microsoft Store. It needs its own way to start automatically there (see `app/autostart.py`).
+- The app in the Microsoft Store. The package is ready (see step 3).
 - A Mac version, with its own icon, automatic start and installer. The app already runs there from the source code.
 - Connecting a Claude account directly, through Anthropic's Linked billing.

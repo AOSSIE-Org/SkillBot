@@ -1,6 +1,8 @@
 -r relay/requirements.txt
 pywebview==6.2.1
 keyring==25.7.0
+winrt-runtime==4.2.1; sys_platform == "win32"
+winrt-Windows.ApplicationModel==4!10.0.28000.3231; sys_platform == "win32"
 
 # Not used directly: pywebview brings it in, and old versions have known problems.
 bottle==0.13.5

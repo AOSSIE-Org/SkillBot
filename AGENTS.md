@@ -30,14 +30,16 @@ The tests run offline, with stand-ins for Discord, GitHub, Ollama and OpenRouter
 - `app/ai.py`, `app/openrouter.py` — writing answers with Ollama or OpenRouter.
 - `app/window.py`, `app/ui/index.html` — the window. `app/windows.py`, `app/autostart.py` — the icon by the
   clock, one copy at a time, and starting with Windows.
-- `installer/` — builds the Windows installer.
+- `app/msstore.py` — what is different in the version from the Microsoft Store.
+- `installer/` — builds the Windows installer and the Store package.
 
 ## Rules That Must Hold
 
 - **The Discord token and client secret stay on the relay.** Never put them in the app, the installer, a log or
   a test. The same goes for the OpenRouter key: only the app has it, in the system's credential store.
-- **The app's keys are only in the credential store**, never in `settings.json`. If the store can't be read, wait and
-  try again. Asking the relay for a new key would lose the Discord server.
+- **The app's keys are only in the credential store**, never in `settings.json`. The Microsoft Store version keeps
+  them encrypted in its own folder. If they can't be read, wait and try again. Asking the relay for a new key would
+  lose the Discord server.
 - **Take the server from Discord's own reply, never from the address of the page.** Anyone can edit the address.
 - **Nothing is connected before `/confirm`.** That page comes after Discord, because the link leads straight to
   Discord and a page before it could be left out by whoever sends the link.

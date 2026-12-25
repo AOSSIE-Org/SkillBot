@@ -239,8 +239,10 @@ class Service:
     async def keep_docs_fresh(self) -> None:
         while True:
             if self.config.get("repos"):
-                self.docs = await asyncio.to_thread(
+                saved = await asyncio.to_thread(
                     Docs, self.folder / "docs", self.config["owner"], self.config["repos"])
+                if saved.parts:  # otherwise questions wait for the first copy
+                    self.docs = saved
                 while not self.state["online"]:  # there may be no Wi-Fi yet when the computer starts
                     await asyncio.sleep(1)
                 await self.refresh_docs()

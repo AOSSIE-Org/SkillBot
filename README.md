@@ -27,7 +27,7 @@ At startup and once a day, it copies the docs you listed from each repository in
 * **Thread-per-Query**: Every new question gets its own Discord thread, so the main channel stays clean and history stays scoped.
 * **Clarifying Questions**: Asks a focused follow-up when a question is ambiguous, before answering.
 * **Fully Local Inference**: Uses a local Ollama model (such as `llama3.2` or `qwen2.5:7b`). No contributor data leaves the machine and there are no API costs.
-* **Startup Backlog Recovery**: On startup, answers questions posted while the bot was offline.
+* **Question Queue**: Answers questions one at a time, in order. The queue is saved to disk, so a restart loses nothing, and questions posted while the bot was offline (in the channel or its threads) are added when it starts.
 * **Gap Log**: Questions it couldn't route to a repository, or found no docs for, are appended to `gap_log.json`, a plain JSON file maintainers can read to see which docs are missing.
 
 ---
@@ -120,7 +120,7 @@ DISCORD_CHANNEL_ID=your_channel_id
 ORG_NAME=Your Org               # optional: your organization's name, used in the model's instructions
 ```
 
-Other settings, all optional, are described in [`.env.example`](./.env.example): the model (`OLLAMA_MODEL`), its context size (`OLLAMA_NUM_CTX`), how often docs are refreshed (`SYNC_INTERVAL_HOURS`), and how long to wait for Ollama at startup before skipping the missed-message check (`OLLAMA_WAIT_TIMEOUT_SECONDS`).
+Other settings, all optional, are described in [`.env.example`](./.env.example): the model (`OLLAMA_MODEL`), its context size (`OLLAMA_NUM_CTX`), how often docs are refreshed (`SYNC_INTERVAL_HOURS`), and how long to wait for Ollama before logging what is wrong (`OLLAMA_WAIT_TIMEOUT_SECONDS`).
 
 ### 7. Run
 

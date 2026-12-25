@@ -24,7 +24,11 @@ silently in the background instead of `python bot.py`.
 ## Code Map
 
 - `bot.py` — Discord event loop: message handling, thread-per-query creation, Ollama calls,
-  backlog recovery on startup (last `BACKLOG_MAX_AGE_HOURS` only), docs sync loop.
+  the worker that answers queued questions, the scan for missed questions on every (re)connect
+  (last `BACKLOG_MAX_AGE_HOURS` only), docs sync loop.
+- `question_queue.py` — the queue itself. Every question is saved in `queue_state.json`
+  (git-ignored) until it is dealt with. To answer something, add it to the queue; don't call
+  `process_message` directly.
 - `repo_router.py` — repository detection (longest keyword/name match → LLM classification
   fallback), per-question context loading, clarification requests, GitHub issue/comment helpers.
 - `repo_metadata.py` — the repositories the bot answers about: URL, description, keywords and
@@ -38,7 +42,7 @@ silently in the background instead of `python bot.py`.
   context. Treat as generated output (maintainers and Skill Updater read it); don't hand-edit
   entries, and don't delete history when adding new ones.
 - `scripts/test_bot_routing.py`, `scripts/routing_smoke_check.py`,
-  `scripts/test_link_and_issue_features.py` — routing/behavior checks, run directly with
+  `scripts/test_link_and_issue_features.py`, `scripts/test_question_queue.py` — routing/behavior checks, run directly with
   `python scripts/<name>.py`.
 
 After installing `requirements.txt`, run the offline conversation-history regression tests

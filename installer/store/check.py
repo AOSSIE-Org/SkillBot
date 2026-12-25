@@ -198,7 +198,8 @@ async def use() -> None:
     check("is the same app after a restart", await until(lambda: app in relay.sockets))
     check("starts with Windows once setup is finished", await until(lambda: startup_state() == 2), startup_state())
     await relay.send_question(app, store.add_question(900, 50, 1, 7, "How do I contribute to SkillBot?"))
-    check("answers a question", await until(lambda: discord.posted, 60), discord.posted[:1])
+    check("answers a question from the docs", await until(lambda: discord.posted, 60)
+          and discord.posted[0].startswith("Read the README."), discord.posted[:1])
     await asyncio.sleep(3)
     picture("running")
 

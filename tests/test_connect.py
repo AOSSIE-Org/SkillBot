@@ -23,7 +23,7 @@ from aiohttp import web
 
 from app import openrouter
 from app.ai import NOT_FOUND, write_answer
-from app.config import Secrets, StoreProblem
+from app.config import Config, Secrets, StoreProblem
 from app.docs import Docs, FriendlyError, Part, copy_docs, list_repos, parse_github, split
 from app.service import Service
 from relay.__main__ import keep_running, manage, place, reserve
@@ -485,6 +485,9 @@ class ConnectTests(unittest.IsolatedAsyncioTestCase):
     async def test_docs_wait_for_the_internet(self):
         service = Service(self.folder, self.relay_url, secrets=self.secrets)
         service.config.save(owner="Org", repos=[{"name": "A", "branch": "main"}])
+        saved = self.folder / "docs/Org/A/README.md"
+        saved.parent.mkdir(parents=True)
+        saved.write_text("# A\nHello", encoding="utf-8")
         copied = asyncio.Event()
 
         async def refresh():
@@ -498,6 +501,27 @@ class ConnectTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(copied.is_set())
         service.state["online"] = True
         await asyncio.wait_for(copied.wait(), 3)
+
+    async def test_questions_wait_for_the_first_copy_of_the_docs(self):
+        """The computer was switched off before setup had copied anything."""
+        Config(self.folder / "a").save(owner="Org", repos=[{"name": "OrgExplorer", "branch": "main"}], ai="ollama")
+        copied = asyncio.Event()
+
+        async def refresh(service):
+            await copied.wait()
+            path = service.folder / "docs/Org/OrgExplorer/README.md"
+            path.parent.mkdir(parents=True)
+            path.write_text("# OrgExplorer\nRun `npm install`.", encoding="utf-8")
+            service.docs = Docs(service.folder / "docs", "Org", service.config["repos"])
+
+        with patch.object(Service, "refresh_docs", refresh):
+            await self.approve(await self.start_app(ready=False))
+            await self.relay.send_question(self.store.server(900)["app_id"], self.ask())
+            await asyncio.sleep(0.8)
+            self.assertEqual(self.discord.posted, [])
+            copied.set()
+            await until(lambda: self.discord.posted)
+        self.assertIn("npm install", self.discord.posted[0][2])
 
     async def test_a_crash_while_posting_is_logged_and_keeps_the_question(self):
         service = await self.start_app()

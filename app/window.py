@@ -2,12 +2,16 @@
 
 import logging
 import sys
+import webbrowser
 from pathlib import Path
+from urllib.parse import urlencode
 
 from .docs import FriendlyError
 from .service import Service
 
 UI = Path(__file__).parent / "ui" / "index.html"
+REPORT = "https://github.com/AOSSIE-Org/SkillBot/issues/new?" + urlencode({
+    "title": "Report an answer", "body": "Question:\n\nAnswer SkillBot gave:\n\nWhat is wrong with it:\n"})
 logger = logging.getLogger("skillbot.window")
 
 
@@ -31,6 +35,10 @@ class Buttons:
 
     def set_autostart(self, on: bool) -> dict:
         return self._run(self._service.set_autostart(bool(on)))
+
+    def report_answer(self) -> dict:
+        webbrowser.open(REPORT)
+        return {"ok": None}
 
     def add_to_discord(self) -> dict:
         return self._run(self._service.add_to_discord())

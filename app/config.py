@@ -12,6 +12,7 @@ from pathlib import Path
 import keyring
 from keyring.errors import PasswordDeleteError
 
+from . import msstore
 from .docs import FriendlyError
 
 logger = logging.getLogger("skillbot.config")
@@ -22,7 +23,9 @@ def app_name() -> str:
     """What this copy is called in Windows and in the credential store. A copy with its own
     SKILLBOT_HOME, used for testing, stays completely apart from the real one."""
     own = os.getenv("SKILLBOT_HOME")
-    return f"SkillBot test {zlib.crc32(own.encode()):08x}" if own else "SkillBot"
+    if own:
+        return f"SkillBot test {zlib.crc32(own.encode()):08x}"
+    return "SkillBot from the Store" if msstore.family() else "SkillBot"
 
 
 def relay_url() -> str:
@@ -36,6 +39,8 @@ def home() -> Path:
     """The system's standard folder for app data, so nobody has to choose one."""
     if os.getenv("SKILLBOT_HOME"):
         return Path(os.environ["SKILLBOT_HOME"])
+    if msstore.family():
+        return msstore.folder()
     if sys.platform == "win32":
         return Path(os.environ["LOCALAPPDATA"]) / "SkillBot"
     if sys.platform == "darwin":
@@ -50,7 +55,8 @@ class StoreProblem(FriendlyError):
 
 
 class Secrets:
-    """Keys kept in the system's own credential store (Windows Credential Manager, Mac Keychain):
+    """Keys kept in the system's own credential store (Windows Credential Manager, Mac Keychain), or
+    encrypted in the app's folder if it came from the Microsoft Store (see msstore.py):
     "relay" is this app's key for the relay, "openrouter" the one for OpenRouter.
 
     Windows' own errors are not KeyringErrors, so every kind is caught here. Only their type is
@@ -58,11 +64,15 @@ class Secrets:
 
     one_at_a_time = threading.Lock()  # on Windows, saving a second key first moves the first one
 
+    @property
+    def store(self):
+        return msstore.Keys(home()) if msstore.family() else keyring
+
     def get(self, name: str) -> str | None:
         """None means there is no such key. StoreProblem means it can't be read right now."""
         with self.one_at_a_time:
             try:
-                return keyring.get_password(app_name(), name)
+                return self.store.get_password(app_name(), name)
             except Exception as e:
                 logger.error("Reading the %s key failed: %s", name, type(e).__name__)
                 raise StoreProblem from None
@@ -70,7 +80,7 @@ class Secrets:
     def set(self, name: str, value: str) -> None:
         with self.one_at_a_time:
             try:
-                keyring.set_password(app_name(), name, value)
+                self.store.set_password(app_name(), name, value)
             except Exception as e:
                 logger.error("Saving the %s key failed: %s", name, type(e).__name__)
                 raise StoreProblem from None
@@ -78,7 +88,7 @@ class Secrets:
     def delete(self, name: str) -> None:
         with self.one_at_a_time:
             try:
-                keyring.delete_password(app_name(), name)
+                self.store.delete_password(app_name(), name)
             except PasswordDeleteError:
                 pass  # there was none
             except Exception as e:

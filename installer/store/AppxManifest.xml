@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Microsoft Store package. installer/build.py fills in {these}. -->
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+         xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+         xmlns:win32dependencies="http://schemas.microsoft.com/appx/manifest/externaldependencies"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap uap10 desktop win32dependencies rescap">
+  <Identity Name="{name}" Publisher="{publisher}" Version="{version}.0" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>SkillBot</DisplayName>
+    <PublisherDisplayName>{publisher_name}</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+    <!-- Shows SkillBot's window. Windows 11 already has it. -->
+    <win32dependencies:ExternalDependency Name="Microsoft.WebView2" MinVersion="1.1.1.1" Optional="true"
+      Publisher="CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+  <Applications>
+    <Application Id="SkillBot" Executable="SkillBot.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="SkillBot" BackgroundColor="transparent"
+        Description="Answers questions in your Discord server from your projects' own docs"
+        Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- Off until setup is finished. app/msstore.py turns it on. -->
+        <desktop:Extension Category="windows.startupTask" Executable="SkillBot.exe"
+          EntryPoint="Windows.FullTrustApplication" uap10:Parameters="--background">
+          <desktop:StartupTask TaskId="SkillBot" Enabled="false" DisplayName="SkillBot" />
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

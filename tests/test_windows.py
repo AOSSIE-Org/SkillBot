@@ -1,6 +1,7 @@
 """Tests for automatic start, one copy at a time and closing the window. They use their own names,
 so they never touch an installed SkillBot."""
 
+import asyncio
 import os
 import subprocess
 import sys
@@ -12,7 +13,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
-from app import autostart, config
+from app import autostart, config, msstore
+from app.docs import FriendlyError
 from app.service import Service
 
 
@@ -125,6 +127,60 @@ class WindowsTests(unittest.TestCase):
         keys.delete("relay")  # deleting twice is fine
         keys.delete("openrouter")
         self.assertIsNone(keys.get("openrouter"))
+
+    def from_the_store(self, **functions):
+        """Act like the copy from the Microsoft Store, in a folder of its own."""
+        os.environ.pop("SKILLBOT_HOME")  # setUp puts it back
+        for name, value in {"family": Mock(return_value="SkillBot_test"), **functions}.items():
+            place = patch.object(msstore, name, value)
+            place.start()
+            self.addCleanup(place.stop)
+        for place in (patch.dict(os.environ, LOCALAPPDATA=str(self.folder)),
+                      patch.object(sys, "frozen", True, create=True), patch("app.config.keyring", None)):
+            place.start()
+            self.addCleanup(place.stop)
+
+    def test_store_version_keeps_everything_in_its_own_folder(self):
+        self.from_the_store()
+        self.assertEqual(config.home(), self.folder / "Packages/SkillBot_test/LocalState")
+        self.assertNotEqual(config.app_name(), "SkillBot")  # apart from a copy from the website
+        keys = config.Secrets()
+        self.assertIsNone(keys.get("relay"))
+        keys.set("relay", "first-key")
+        keys.set("relay", "second-key")
+        keys.set("openrouter", "other-key")
+        self.assertEqual((keys.get("relay"), keys.get("openrouter")), ("second-key", "other-key"))
+        files = [f for f in config.home().rglob("*") if f.is_file()]
+        self.assertEqual(sorted(f.name for f in files), ["openrouter", "relay"])
+        self.assertFalse([f for f in files if b"-key" in f.read_bytes()])
+        keys.delete("relay")
+        keys.delete("relay")
+        self.assertIsNone(keys.get("relay"))
+        (config.home() / "keys/openrouter").write_bytes(b"damaged")
+        with self.assertLogs("skillbot", "ERROR"), self.assertRaises(config.StoreProblem):
+            keys.get("openrouter")  # not "there is no key", which would replace it
+
+    def test_store_version_asks_windows_for_its_automatic_start(self):
+        ask, on = Mock(return_value=True), Mock(return_value=False)
+        self.from_the_store(start_with_windows=ask, starts_with_windows=on)
+        service = Service(self.folder, "http://localhost", secrets={})
+        with patch("winreg.SetValueEx") as write:
+            service.start_with_computer()
+            ask.assert_not_called()  # setup isn't finished
+            service.config.save(owner="Org")
+            service.choose_ai("ollama")
+            ask.assert_called_once_with(True)
+            self.assertFalse(autostart.is_on())
+            asyncio.run(service.set_autostart(False))
+            ask.return_value = False  # the person switched it off in Windows, so Windows says no
+            with patch("os.startfile") as settings, self.assertRaisesRegex(FriendlyError, "Settings"):
+                asyncio.run(service.set_autostart(True))
+        settings.assert_called_once_with("ms-settings:startupapps")
+        self.assertFalse(service.config["autostart"])
+        write.assert_not_called()
+
+    def test_this_copy_is_not_from_the_store(self):
+        self.assertIsNone(msstore.family())
 
     def test_removing_deletes_only_skillbots_own_files(self):
         home = config.home()

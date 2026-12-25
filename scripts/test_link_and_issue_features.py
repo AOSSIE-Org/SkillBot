@@ -336,15 +336,13 @@ async def section_9_link_budget_and_redirect_revalidation():
         f"got {len(generic_calls)} generic calls (old buggy behavior would allow 5, since 0 succeeded)",
     )
 
-    class _FakeResponse:
-        def __init__(self, url, status_code=200, text=""):
+    class _FakeStreamResponse:
+        def __init__(self, url, status_code=200, headers=None, body=b"", encoding="utf-8"):
             self.url = url
             self.status_code = status_code
-            self.text = text
-
-    class _FakeClient:
-        def __init__(self, *a, **kw):
-            pass
+            self.headers = headers or {}
+            self._body = body
+            self.encoding = encoding
 
         async def __aenter__(self):
             return self
@@ -352,21 +350,46 @@ async def section_9_link_budget_and_redirect_revalidation():
         async def __aexit__(self, *a):
             return False
 
-        async def get(self, url, headers=None):
-            # Simulate an allowlisted domain redirecting to a host that is NOT allowlisted.
-            return _FakeResponse(url="http://evil.com/phished", status_code=200, text="<p>hi</p>")
+        async def aiter_bytes(self):
+            if self._body:
+                yield self._body
+
+    requested_urls = []
+    client_init_kwargs = []
+
+    class _FakeClient:
+        def __init__(self, *a, **kw):
+            client_init_kwargs.append(kw)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        def stream(self, method, url, headers=None):
+            requested_urls.append(url)
+            # Simulate an allowlisted domain returning a 302 redirect to a host outside the allowlist.
+            return _FakeStreamResponse(
+                url=url,
+                status_code=302,
+                headers={"location": "http://evil.com/phished"},
+            )
 
     # NOTE: stackoverflow.com — the only domain in ALLOWED_EXTERNAL_DOMAINS today — is
     # special-cased straight to the api.stackexchange.com path and never reaches this generic
-    # HTML-fetch branch at all, so the redirect-revalidation code being tested here is currently
-    # unreachable in production. It only matters once a second, non-API domain is added to the
-    # allowlist — temporarily add one here so the branch is actually exercised.
+    # HTML-fetch branch at all, so the redirect-validation code being tested here is only
+    # reached once a second, non-API domain is added to the allowlist — temporarily add one here.
     with patch.object(rr, "ALLOWED_EXTERNAL_DOMAINS", {"example-docs.test"}), \
          patch("repo_router.httpx.AsyncClient", _FakeClient):
         result = await rr.fetch_generic_link_info("https://example-docs.test/some-redirecting-link")
     check(
-        "final redirected URL re-validated against the allowlist — rejects if it lands outside it",
-        result is None,
+        "disallowed redirect rejected BEFORE requesting target host",
+        result is None
+        and requested_urls == ["https://example-docs.test/some-redirecting-link"]
+        and client_init_kwargs
+        and client_init_kwargs[0].get("follow_redirects") is False,
+        f"result={result!r}, requested_urls={requested_urls!r}, kwargs={client_init_kwargs!r}",
     )
 
 

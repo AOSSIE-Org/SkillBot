@@ -13,9 +13,9 @@ project does not receive any data from bots that other people run.
 - **Messages that @mention the bot**, in any channel it can see.
 - **A few earlier messages in the same thread**, when it needs the context of a conversation
   (for example, the message you replied to).
-- **Recent questions it missed.** When it starts, it reads recent messages in the help channel
-  (by default the last 24 hours, set by `BACKLOG_MAX_AGE_HOURS`) to answer questions posted
-  while it was offline.
+- **Recent questions it missed.** When it starts or reconnects, it reads recent messages in the
+  help channel and its threads (by default the last 24 hours, set by `BACKLOG_MAX_AGE_HOURS`) to
+  answer questions posted while it was offline.
 
 It ignores messages from other bots. It does not read the server member list or anyone's online
 status, and it does not ask for the Server Members or Presence intents.
@@ -32,10 +32,17 @@ status, and it does not ask for the Server Members or Presence intents.
 
 ## What it stores
 
-- **Gap log (`gap_log.json`).** When the bot can't answer a question from the docs, it saves the
+- **Gap log (`gap_log.json`).** When the bot can't answer a question (for example, because the
+  docs don't cover it, or the question waited too long), it saves the
   question text, the time, a short reason code, and the Discord thread ID. It does not save your
   user ID or username. Maintainers read this file to find out which docs are missing. It stays on
   the operator's machine and is not committed to git.
+- **Question queue (`queue_state.json`).** So that a restart loses no question, the bot saves the
+  Discord message ID and channel ID of each waiting question, and the message IDs of recent
+  finished ones. While it opens a GitHub issue you asked for, it also saves the link to that
+  issue. It does not save the text, your user ID or your username. IDs of finished
+  questions older than `BACKLOG_MAX_AGE_HOURS` are removed when the bot starts or reconnects. The
+  file stays on the operator's machine and is not committed to git.
 - **Console logs.** While running, the bot prints each question it handles, with the author's
   Discord display name and username, to its console. These logs are not written to a file by
   Skill Bot itself. If an operator saves them, they stay on that operator's machine.

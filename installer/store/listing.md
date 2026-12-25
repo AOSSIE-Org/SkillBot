@@ -4,23 +4,36 @@ What to enter in [Partner Center](https://partner.microsoft.com/dashboard), so e
 
 ## Before the first submission
 
-1. Create a developer account. It is free, for one person and for an organization.
-2. Reserve the name **SkillBot**.
-3. Copy three values from **Product identity** into `identity.json`: `Package/Identity/Name` (`name`),
-   `Package/Identity/Publisher` (`publisher`) and `Package/Properties/PublisherDisplayName` (`publisher_name`).
+1. Create a developer account at <https://storedeveloper.microsoft.com>. It is free when started from there. An account
+   for one person can't be changed into one for an organization later.
+2. In Partner Center, click **New product**, then **MSIX or PWA app**, and reserve the name **SkillBot**. A name that
+   isn't used within three months is given up.
+3. Copy three values from **Product management > Product identity** into `identity.json`: `Package/Identity/Name`
+   (`name`), `Package/Identity/Publisher` (`publisher`) and `Package/Properties/PublisherDisplayName`
+   (`publisher_name`).
 4. Put the relay online. Microsoft tests the app, so it has to work while they do.
 5. On GitHub, run the **Windows app** job with the relay's address. Upload the `SkillBot.msix` it makes.
 
 ## Properties
 
-- Category: **Developer tools**. Price: free. Markets: all.
+- Category: **Developer tools**, **Utilities**. Price: free. Markets: all.
 - Privacy policy: <https://github.com/AOSSIE-Org/SkillBot/blob/main/PRIVACY.md>
 - Website: <https://github.com/AOSSIE-Org/SkillBot>. Support: <https://github.com/AOSSIE-Org/SkillBot/issues>
-- Say **yes** to: live content made by generative AI.
+- Say **yes** to: uses personal information, and generative AI.
+- Say **no** to: backups to OneDrive. The app's keys only work on the computer they were made on.
+
+## Age ratings
+
+- App type: **All other app types**.
+- Say **yes** to online content, because the answers are written by AI. Say **no** to violence, sexuality, offensive
+  language and drugs in it.
+- Say **no** to everything else. People talk to each other in Discord, not in the app, and pay OpenRouter on its own
+  site.
 
 ## Description
 
-The Store wants the other programs an app needs, and its use of AI, to be named first.
+The Store wants the other programs an app needs, and its use of AI, to be named first. The list goes into
+**Product features**, one line in each box.
 
 > SkillBot works with Discord, and with either Ollama (a free AI app you install separately) or an OpenRouter
 > account. Its answers are written by AI, so check anything important.
@@ -45,9 +58,17 @@ The Store wants the other programs an app needs, and its use of AI, to be named 
 
 **Search terms:** discord bot, github, documentation, open source, community, ollama, support
 
-**Pictures:** the three in [`screenshots`](./screenshots), in that order.
+**Pictures:** the three in [`screenshots`](./screenshots), in that order. In the same folder, `poster.png` is
+the 9:16 poster art and `box.png` the 1:1 box art.
+
+## Submission options
+
+Choose **Don't publish this submission until I select Publish now**, so passing the tests doesn't publish the app by
+itself.
 
 ## Notes for certification
+
+These go under **Supplemental info > Additional Testing Information**.
 
 > SkillBot needs a Discord server you can manage and an AI.
 >

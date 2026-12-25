@@ -1,12 +1,12 @@
-# Developing Skill Bot
+# Developing SkillBot
 
-For people who want to change Skill Bot, run its relay or build the installer. What Skill Bot does is in the
+For people who want to change SkillBot, run its relay or build the installer. What SkillBot does is in the
 [README](./README.md).
 
 ## How it works
 
 ```text
-/ask in Discord  →  relay  →  Skill Bot app on your computer  →  relay  →  answer in Discord
+/ask in Discord  →  relay  →  SkillBot app on your computer  →  relay  →  answer in Discord
 ```
 
 - **The relay** (`relay/`) runs once, for everyone. It holds the one Discord bot token, links servers to

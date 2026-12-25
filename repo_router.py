@@ -77,16 +77,19 @@ def get_available_repos() -> list[str]:
     return sorted(list(REPO_METADATA.keys()))
 
 
+# Where scripts/update_subtrees.py writes each repository's docs. Anchored to this file, not the
+# working directory, so the bot only ever reads synced docs, wherever it was started from.
+REPOS_DIR = Path(__file__).resolve().parent / "repos"
+
+
 def get_repo_path(repo_name: str) -> Path | None:
-    """Locate the path of a repository across subtrees and workspace locations."""
-    candidates = [
-        Path("repos") / repo_name,
-        Path(repo_name),
-        Path("..") / repo_name,
-    ]
-    for candidate in candidates:
-        if candidate.exists() and candidate.is_dir():
-            return candidate
+    """Return the synced docs folder repos/<repo_name>, or None if it has not been synced.
+
+    Never falls back to a same-named folder elsewhere on disk: that could be any local
+    checkout, and its files would be sent to the model and quoted back in Discord."""
+    candidate = REPOS_DIR / repo_name
+    if candidate.is_dir():
+        return candidate
     return None
 
 

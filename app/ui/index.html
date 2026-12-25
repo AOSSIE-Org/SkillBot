@@ -23,6 +23,8 @@
   label.field { display:block; font-weight:600; margin:0 0 6px } label.field + p { margin-bottom:8px }
   input[type=text], select { font:inherit; width:100%; padding:9px 11px; border:1px solid var(--line); border-radius:8px;
           background:var(--bg); color:inherit; margin-bottom:16px }
+  #codeNote { border:1px solid var(--line); border-radius:8px; background:var(--panel); padding:12px 14px; margin:8px 0 0; font-size:14px }
+  #code { color:var(--text); white-space:nowrap; font-variant-numeric:tabular-nums }
   #repos { border:1px solid var(--line); border-radius:8px; max-height:172px; overflow:auto; margin-bottom:16px }
   #repos label { display:flex; gap:10px; padding:8px 12px; align-items:baseline } #repos label + label { border-top:1px solid var(--line) }
   #repos span { overflow-wrap:anywhere }
@@ -40,12 +42,14 @@
 </style>
 <main>
   <section id="discord">
-    <p class="step">Step 1 of 3</p>
-    <h1>Add SkillBot to your Discord</h1>
-    <p class="soft">Discord opens in your browser. Pick your server and approve.</p>
-    <button class="main" id="add">Add to Discord</button>
-    <button class="link" id="copy">Copy link for your admin</button>
-    <p class="soft"><small>Adding a bot needs the Manage Server permission.</small></p>
+    <p class="step" id="discordStep">Step 1 of 3</p>
+    <h1 id="discordTitle"></h1>
+    <p class="soft" id="discordText"></p>
+    <div id="discordButtons">
+      <button class="main" id="add">Add to Discord</button>
+      <button class="link" id="copy">Copy link for your admin</button>
+      <p class="soft"><small>Adding a bot needs the Manage Server permission.</small></p>
+    </div>
   </section>
 
   <section id="github">
@@ -113,6 +117,7 @@
     <button class="link" id="changeAi">Change AI</button>
   </section>
 
+  <p class="soft" id="codeNote" hidden>Your code is <strong id="code"></strong>. After Discord, a page asks to connect this computer, and it must show the same code. If your admin does that part, they will ask you for it.</p>
   <p id="error" role="alert"></p>
   <footer>Questions and answers pass through SkillBot's service and are deleted once answered. <span id="orNote">With OpenRouter, each question and the matching docs are also sent to OpenRouter and the AI you choose.</span></footer>
 </main>
@@ -134,6 +139,14 @@ function render() {
   const { server, owner, docs, ollama, openrouter } = state
   const step = !server ? 'discord' : !owner ? 'github' : editing || (state.ready ? 'done' : 'ai')
   for (const s of document.querySelectorAll('section')) s.classList.toggle('on', s.id === step)
+  // Set up before, but without a server: still connecting, or somebody disconnected this computer.
+  const again = owner && !server, waiting = again && !state.online
+  $('discordStep').hidden = again; $('discordButtons').hidden = waiting
+  $('discordTitle').textContent = waiting ? 'Reconnecting…' : again ? 'Add SkillBot to Discord again' : 'Add SkillBot to your Discord'
+  $('discordText').textContent = waiting ? state.problem || 'Questions are saved and answered once the connection is back.'
+    : (again ? "This computer isn't connected to a Discord server any more. " : '') + 'Discord opens in your browser. Pick your server and approve.'
+  $('codeNote').hidden = !state.code || !['discord', 'github'].includes(step)
+  $('code').textContent = state.code || ''
   if (server) {
     for (const e of document.querySelectorAll('.server')) e.textContent = server.name
     renderChannels()

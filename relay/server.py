@@ -4,9 +4,13 @@ It runs no AI. The Discord side is passed in as `discord_side` (see discord_bot.
 can be tested without Discord.
 """
 
+import asyncio
+import hashlib
 import html
 import logging
+import secrets
 import time
+from dataclasses import dataclass
 from urllib.parse import urlencode
 
 import aiohttp
@@ -19,18 +23,62 @@ logger = logging.getLogger("relay")
 MAX_ANSWER = 1500
 # New apps per hour, so nobody can fill the relay with them. An app registers once.
 NEW_APPS_PER_ADDRESS, NEW_APPS_IN_TOTAL = 10, 500
+CONFIRM_SECONDS = 15 * 60
+CHECK_REMOVED_SECONDS = 5
 # View Channels + Send Messages + Read Message History + Send Messages in Threads. Never Administrator.
 PERMISSIONS = (1 << 10) | (1 << 11) | (1 << 16) | (1 << 38)
 
-PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>SkillBot</title><style>:root{{color-scheme:light dark}}body{{font:16px/1.5 system-ui;display:grid;
-place-content:center;min-height:90vh;text-align:center;padding:0 24px}}h1{{font-size:22px;margin:0 0 8px}}
-p{{margin:0;opacity:.7}}</style><h1>{title}</h1><p>{text}</p>"""
+PAGE = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>SkillBot</title><style>:root{{color-scheme:light dark;--line:#dfe1e6;--accent:#2f5fd0;--on-accent:#fff}}
+@media (prefers-color-scheme:dark){{:root{{--line:#383a41;--accent:#8fb0ff;--on-accent:#10182b}}}}
+body{{font:16px/1.5 system-ui;display:grid;place-content:center;min-height:90vh;padding:0 24px}}
+main{{max-width:420px;overflow-wrap:anywhere}}h1{{font-size:22px;line-height:1.3;margin:0 0 8px;
+text-wrap:balance}}p{{margin:0 0 16px;opacity:.75}}dl{{margin:0 0 16px}}dl div{{display:flex;justify-content:space-between;gap:16px;
+padding:10px 0;border-bottom:1px solid var(--line)}}dt{{opacity:.75}}dd{{margin:0;font-weight:600;text-align:right}}
+button{{font:inherit;font-weight:600;width:100%;padding:10px 16px;margin:0 0 16px;border:0;border-radius:8px;
+background:var(--accent);color:var(--on-accent);cursor:pointer}}</style><main><h1>{title}</h1>
+<p>{text}</p>{more}</main>"""
+
+# {warning} is empty, or says which computer loses the server.
+CONFIRM = """<dl><div><dt>Computer</dt><dd>{computer}</dd></div><div><dt>Code</dt><dd>{code}</dd></div></dl>
+<p>SkillBot on that computer shows the same code. If someone sent you the link, ask them for the code before you
+connect.</p>{warning}<form method="post" action="/confirm"><input type="hidden" name="key" value="{key}">
+<button>Connect</button></form><p>Not what you expected? Close this page, and nothing is connected.</p>"""
+
+# No other site may show these pages inside its own, where a click could be tricked out of someone.
+PAGE_HEADERS = {
+    "Content-Security-Policy":
+        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store",
+}
 
 
-def page(title: str, text: str, status: int = 200) -> web.Response:
-    body = PAGE.format(title=html.escape(title), text=html.escape(text))
-    return web.Response(text=body, content_type="text/html", status=status)
+def page(title: str, text: str, status: int = 200, more: str = "") -> web.Response:
+    """`more` is HTML and must already be escaped."""
+    body = PAGE.format(title=html.escape(title), text=html.escape(text), more=more)
+    return web.Response(text=body, content_type="text/html", status=status, headers=PAGE_HEADERS)
+
+
+def clean_name(name) -> str | None:
+    """A name somebody else chose, made safe to show: no invisible or direction-changing characters."""
+    text = "".join(c if c.isprintable() else " " for c in name) if isinstance(name, str) else ""
+    return " ".join(text.split())[:40] or None
+
+
+def code_for(state: str) -> str:
+    """The short code for a link. The app and the confirmation page both show it, so people can compare."""
+    number = int(hashlib.sha256(f"code:{state}".encode()).hexdigest(), 16) % 1_000_000
+    return f"{number // 1000:03d} {number % 1000:03d}"
+
+
+@dataclass
+class Approval:
+    """Approved on Discord, but not yet confirmed on our own page."""
+    app_id: str
+    computer: str | None
+    guild_id: int
+    guild_name: str
+    expires: float
 
 
 class Relay:
@@ -44,6 +92,7 @@ class Relay:
         self.discord_url = discord_url
         self.sockets: dict[str, web.WebSocketResponse] = {}
         self.registered: list[tuple[float, str]] = []  # when and from which address, for the last hour
+        self.approvals: dict[str, Approval] = {}
 
     def web_app(self) -> web.Application:
         app = web.Application(client_max_size=64 * 1024)
@@ -53,7 +102,9 @@ class Relay:
             web.post("/api/link", self.start_link),
             web.get("/api/connect", self.connect),
             web.get("/callback", self.callback),
+            web.post("/confirm", self.confirm),
         ])
+        app.cleanup_ctx.append(self.watch_removed)
         return app
 
     # --- called by the app ------------------------------------------------------------------
@@ -78,14 +129,19 @@ class Relay:
         return web.json_response({"token": self.store.register_app()})
 
     async def start_link(self, request: web.Request) -> web.Response:
-        state = self.store.start_link(self._app_id(request))
+        app_id = self._app_id(request)
+        try:
+            data = await request.json() if request.can_read_body else {}
+        except ValueError:
+            raise web.HTTPBadRequest() from None
+        state = self.store.start_link(app_id, clean_name(data.get("name")) if isinstance(data, dict) else None)
         # "identify" makes Discord use the full code flow, whose reply names the approved server.
         query = urlencode({
             "client_id": self.client_id, "response_type": "code", "redirect_uri": self.redirect_uri,
             "scope": "identify bot applications.commands", "permissions": PERMISSIONS,
             "integration_type": 0, "state": state,
         })
-        return web.json_response({"url": f"{self.discord_url}/oauth2/authorize?{query}"})
+        return web.json_response({"url": f"{self.discord_url}/oauth2/authorize?{query}", "code": code_for(state)})
 
     async def connect(self, request: web.Request) -> web.WebSocketResponse:
         app_id = self._app_id(request)
@@ -136,6 +192,24 @@ class Relay:
                 self.store.set_channel(server["guild_id"], channel_id)
             await self.send_server(app_id)
 
+    async def watch_removed(self, _):
+        """Disconnect apps that were removed with `python -m relay remove`, which runs separately.
+        They already can't answer: that needs a server, and theirs went with them."""
+        async def watch() -> None:
+            while True:
+                await asyncio.sleep(CHECK_REMOVED_SECONDS)
+                try:
+                    for app_id, socket in list(self.sockets.items()):
+                        if not self.store.has_app(app_id):
+                            await socket.close()
+                except Exception:
+                    logger.exception("Could not check for removed apps, trying again")
+
+        task = asyncio.create_task(watch())
+        yield
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
     # --- sent to the app --------------------------------------------------------------------
     def online(self, app_id: str) -> bool:
         return app_id in self.sockets
@@ -167,8 +241,11 @@ class Relay:
 
     # --- called by the browser after the person approves on Discord ---------------------------
     async def callback(self, request: web.Request) -> web.Response:
-        app_id = self.store.finish_link(request.query.get("state", ""))
-        if not app_id:
+        """Nothing is connected yet. The confirmation comes after Discord, because the link leads straight
+        to Discord: a page before it could simply be left out by whoever sends the link."""
+        state = request.query.get("state", "")
+        link = self.store.finish_link(state)
+        if not link:
             return page("This link has expired", "Go back to SkillBot and click Add to Discord again.", 400)
         if "code" not in request.query:
             return page("SkillBot was not added", "Go back to SkillBot to try again.")
@@ -176,12 +253,35 @@ class Relay:
         if not guild:
             return page("Discord could not confirm this", "Go back to SkillBot and click Add to Discord again.", 502)
 
-        previous_app = self.store.link_server(int(guild["id"]), app_id, guild["name"])
+        now = time.time()
+        self.approvals = {k: a for k, a in self.approvals.items() if a.expires > now}
+        approval = Approval(link["app_id"], link["computer"], int(guild["id"]), guild["name"], now + CONFIRM_SECONDS)
+        key = secrets.token_urlsafe(24)
+        self.approvals[key] = approval
+
+        current, warning = self.store.server(approval.guild_id), ""
+        if current and current["app_id"] != approval.app_id:
+            other = f"the computer \u201c{current['computer']}\u201d" if current["computer"] else "another computer"
+            text = f"{guild['name']} is connected to {other} now. This one would replace it."
+            warning = f"<p><strong>{html.escape(text)}</strong></p>"
+        return page(
+            f"Connect {guild['name']} to this computer?",
+            "Every question asked with /ask in your server will go to it, and it writes the answers.",
+            more=CONFIRM.format(computer=html.escape(approval.computer or "No name given"), code=code_for(state),
+                                key=key, warning=warning))
+
+    async def confirm(self, request: web.Request) -> web.Response:
+        approval = self.approvals.pop(str((await request.post()).get("key", "")), None)
+        if not approval or approval.expires < time.time() or not self.store.has_app(approval.app_id):
+            return page("This page has expired", "Go back to SkillBot and click Add to Discord again.", 400)
+        app_id = approval.app_id
+        previous_app = self.store.link_server(approval.guild_id, app_id, approval.guild_name, approval.computer)
         if previous_app:
             await self.send_server(previous_app)
+        await self.send(app_id, {"type": "linked"})
         await self.send_server(app_id)
         await self.send_waiting(app_id)
-        return page(f"Connected to {guild['name']}", "You can close this tab and go back to SkillBot.")
+        return page(f"Connected to {approval.guild_name}", "You can close this tab and go back to SkillBot.")
 
     async def approved_server(self, code: str) -> dict | None:
         """Ask Discord which server was approved. The guild_id in the browser's address can be

@@ -3,7 +3,12 @@ and OpenRouter."""
 
 import asyncio
 import base64
+import contextlib
 import hashlib
+import io
+import json
+import re
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -18,18 +23,35 @@ from aiohttp import web
 
 from app import openrouter
 from app.ai import NOT_FOUND, write_answer
+from app.config import Secrets, StoreProblem
 from app.docs import Docs, FriendlyError, Part, copy_docs, list_repos, parse_github, split
 from app.service import Service
-from relay.__main__ import keep_running, place, reserve
+from relay.__main__ import keep_running, manage, place, reserve
 from relay.discord_bot import SkillBotDiscord
-from relay.server import Relay
+from relay.server import Relay, clean_name
 from relay.store import Store
 
 
+def setUpModule():
+    """No test here may reach this computer's real credential store, even by mistake."""
+    real = patch("app.config.keyring", Mock(get_password=Mock(side_effect=AssertionError("the real store")),
+                                            set_password=Mock(side_effect=AssertionError("the real store"))))
+    real.start()
+    unittest.addModuleCleanup(real.stop)
+
+
 class FakeSecrets(dict):
+    broken = False
+
+    def get(self, name):
+        if self.broken:
+            raise StoreProblem
+        return super().get(name)
+
     def set(self, name, value):
+        if self.broken:
+            raise StoreProblem
         self[name] = value
-        return True
 
     def delete(self, name):
         self.pop(name, None)
@@ -103,7 +125,7 @@ class ConnectTests(unittest.IsolatedAsyncioTestCase):
                            web.post("/api/pull", pull), web.post("/api/chat", chat)])
         self.ollama_url = await serve(self, ollama)
         self.router_url = await serve(self, self.fake_openrouter())
-        self.secrets = FakeSecrets()
+        self.secrets, self.other_secrets = FakeSecrets(), FakeSecrets()
         self.http = aiohttp.ClientSession()
         self.addAsyncCleanup(self.http.close)
 
@@ -151,7 +173,8 @@ class ConnectTests(unittest.IsolatedAsyncioTestCase):
 
     async def start_app(self, name="a", ready=True) -> Service:
         folder = self.folder / name
-        service = Service(folder, self.relay_url, self.ollama_url, self.router_url, self.secrets)
+        service = Service(folder, self.relay_url, self.ollama_url, self.router_url,
+                          self.secrets if name == "a" else self.other_secrets)
         if ready:
             path = folder / "docs" / "Org" / "OrgExplorer" / "README.md"
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -170,11 +193,23 @@ class ConnectTests(unittest.IsolatedAsyncioTestCase):
         await until(lambda: service.state["online"])
         return service
 
-    async def approve(self, service, code="good", **extra) -> tuple[int, str]:
-        state = parse_qs(urlparse(await service.discord_link()).query)["state"][0]
+    async def approve_on_discord(self, service, code="good", computer="HOME-LAPTOP", **extra) -> tuple[int, str]:
+        """Ends on the page that asks to connect the computer. Nothing is connected yet."""
+        with patch("app.service.platform.node", return_value=computer):
+            state = parse_qs(urlparse(await service.discord_link()).query)["state"][0]
         self.last_state = state
         async with self.http.get(f"{self.relay_url}/callback", params={"state": state, "code": code, **extra}) as r:
             return r.status, await r.text()
+
+    async def click_connect(self, page: str) -> tuple[int, str]:
+        self.assertIn('<form method="post" action="/confirm">', page)
+        key = re.search(r'name="key" value="([^"]+)"', page)[1]
+        async with self.http.post(f"{self.relay_url}/confirm", data={"key": key}) as r:
+            return r.status, await r.text()
+
+    async def approve(self, service, **more) -> tuple[int, str]:
+        status, page = await self.approve_on_discord(service, **more)
+        return await self.click_connect(page) if status == 200 else (status, page)
 
     def ask(self, text="How do I set up OrgExplorer?", guild=900):
         return self.store.add_question(guild, 50, 1, 7, text)
@@ -213,8 +248,177 @@ class ConnectTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_server_name_is_escaped_on_the_page(self):
         self.guild["name"] = "<script>x</script>"
-        _, page = await self.approve(await self.start_app())
-        self.assertNotIn("<script>", page)
+        _, asking = await self.approve_on_discord(await self.start_app(), computer="<b>&\u202epc\x1b[0m</b>")
+        _, connected = await self.click_connect(asking)
+        self.assertIn("&lt;b&gt;&amp; pc [0m&lt;/b&gt;", asking)
+        for page in (asking, connected):
+            self.assertIn("&lt;script&gt;", page)
+            self.assertNotIn("<script>", page)
+
+    async def test_nothing_is_connected_until_the_computer_is_confirmed(self):
+        service = await self.start_app()
+        self.assertIsNone(service.snapshot()["code"])
+        _, page = await self.approve_on_discord(service)
+        self.assertIn("Connect Test Server to this computer?", page)
+        self.assertIn("HOME-LAPTOP", page)
+        self.assertRegex(service.snapshot()["code"], r"^\d{3} \d{3}$")
+        self.assertIn(f"<dd>{service.snapshot()['code']}</dd>", page)  # the same code in both places
+        await asyncio.sleep(0.1)
+        self.assertIsNone(self.store.server(900))
+        self.assertIsNone(service.state["server"])
+
+        async with self.http.post(f"{self.relay_url}/confirm", data={"key": "guess"}) as r:
+            self.assertEqual(r.status, 400)
+        async with self.http.post(f"{self.relay_url}/confirm") as r:
+            self.assertEqual(r.status, 400)
+        self.assertIsNone(self.store.server(900))
+
+        self.assertEqual((await self.click_connect(page))[0], 200)
+        await until(lambda: service.state["server"])
+        self.assertIsNone(service.snapshot()["code"])  # no longer needed
+        self.assertEqual(self.store.server(900)["computer"], "HOME-LAPTOP")
+        self.assertEqual((await self.click_connect(page))[0], 400)  # works once
+
+    async def test_confirming_too_late_or_for_a_removed_app(self):
+        service = await self.start_app()
+        _, page = await self.approve_on_discord(service)
+        for approval in self.relay.approvals.values():
+            approval.expires = time.time() - 1
+        self.assertEqual((await self.click_connect(page))[0], 400)
+        _, page = await self.approve_on_discord(service)
+        self.store.remove_app(self.store.apps()[0]["id"])
+        self.assertEqual((await self.click_connect(page))[0], 400)
+        self.assertIsNone(self.store.server(900))
+
+    async def test_a_strangers_computer_shows_its_own_name_and_code_and_what_it_would_replace(self):
+        mine, stranger = await self.start_app("a"), await self.start_app("b")
+        _, page = await self.approve_on_discord(mine)
+        self.assertNotIn("would replace it", page)
+        await self.click_connect(page)
+        await mine.discord_link()  # the code an admin would get from the right person
+        _, page = await self.approve_on_discord(stranger, computer="STRANGER-PC")
+        self.assertIn("STRANGER-PC", page)
+        self.assertNotIn(mine.snapshot()["code"], page)
+        self.assertIn("is connected to the computer \u201cHOME-LAPTOP\u201d now. This one would replace it.", page)
+        self.assertEqual(self.store.server(900)["computer"], "HOME-LAPTOP")  # still connected to the right one
+
+    async def test_pages_cannot_be_put_inside_another_site(self):
+        async with self.http.get(self.relay_url) as r:
+            self.assertEqual(r.headers["X-Frame-Options"], "DENY")
+            self.assertIn("frame-ancestors 'none'", r.headers["Content-Security-Policy"])
+
+    async def test_apps_from_before_computers_had_names_still_connect(self):
+        service = await self.start_app()
+        async with self.http.post(f"{self.relay_url}/api/link",  # no body, as they do it
+                                  headers={"Authorization": f"Bearer {service.token}"}) as r:
+            state = parse_qs(urlparse((await r.json())["url"]).query)["state"][0]
+        async with self.http.get(f"{self.relay_url}/callback", params={"state": state, "code": "good"}) as r:
+            page = await r.text()
+        self.assertIn("No name given", page)
+        self.assertEqual((await self.click_connect(page))[0], 200)
+        for body in ("[]", '{"name": 5}'):
+            async with self.http.post(f"{self.relay_url}/api/link", data=body,
+                                      headers={"Authorization": f"Bearer {service.token}"}) as r:
+                self.assertEqual(r.status, 200)
+        async with self.http.post(f"{self.relay_url}/api/link", data="nonsense",
+                                  headers={"Authorization": f"Bearer {service.token}"}) as r:
+            self.assertEqual(r.status, 400)
+
+    async def test_removing_one_app_leaves_the_others_alone(self):
+        with patch("relay.server.CHECK_REMOVED_SECONDS", 0.1):
+            relay = Relay(self.store, "id", "secret", "http://localhost", self.discord, self.relay.discord_url)
+            self.relay, self.relay_url = relay, await serve(self, relay.web_app())
+            removed, other = await self.start_app("a"), await self.start_app("b")
+            await self.approve(removed)
+            self.guild = {"id": "901", "name": "Other"}
+            await self.approve(other, computer="OTHER-PC")
+            question, old_token = self.ask(), removed.token
+            other_socket, removed_socket = other.socket, removed.socket
+            self.assertTrue(self.store.remove_app(self.store.server(900)["app_id"]))
+
+            # Already before the relay notices, it can't answer any more.
+            await removed_socket.send_json({"type": "answer", "id": question["id"], "text": "fake"})
+            await until(lambda: removed.token and removed.token != old_token and removed.state["online"])
+            self.assertEqual(self.discord.posted, [])
+            self.assertIsNone(self.store.app_for_token(old_token))
+            self.assertIsNone(removed.state["server"])
+            self.assertIsNone(self.store.server(900))
+            self.assertEqual(self.secrets["relay"], removed.token)
+
+            self.assertIs(other.socket, other_socket)  # never lost its connection
+            await self.relay.send_question(self.store.server(901)["app_id"], self.ask(guild=901))
+            await until(lambda: self.discord.posted)
+            self.assertEqual(self.discord.posted[0][0], 901)
+
+    async def test_key_for_the_relay_is_only_in_the_credential_store(self):
+        service = await self.start_app()
+        await self.approve(service)
+        token = self.secrets["relay"]
+        self.assertEqual(token, service.token)
+        self.assertNotIn(token, service.config.path.read_text(encoding="utf-8"))
+        self.assertNotIn(token, str(service.snapshot()))
+        self.assertNotIn(token, "".join(self.store.db.iterdump()))
+        await service.stop()
+        again = await self.start_app()
+        await until(lambda: again.state["server"])  # still the same app after a restart
+        self.assertEqual(again.token, token)
+
+    async def old_settings(self) -> str:
+        """The settings of an early version that is connected to a server. Returns its key."""
+        token = self.store.register_app()
+        self.store.link_server(900, self.store.app_for_token(token), "Test Server")
+        (self.folder / "a").mkdir()
+        (self.folder / "a" / "settings.json").write_text(json.dumps({"token": token}), encoding="utf-8")
+        return token
+
+    async def test_key_moves_out_of_the_settings_file(self):
+        token = await self.old_settings()
+        service = await self.start_app()
+        await until(lambda: service.state["server"])  # the update keeps the connection
+        self.assertEqual(self.secrets, {"relay": token})
+        self.assertNotIn("token", json.loads(service.config.path.read_text(encoding="utf-8")))
+        self.assertEqual(len(self.store.apps()), 1)
+
+    async def test_old_key_stays_usable_when_it_cannot_be_moved(self):
+        token = await self.old_settings()
+        self.secrets.broken = True
+        service = await self.start_app()
+        await until(lambda: service.state["server"])
+        self.assertEqual(json.loads(service.config.path.read_text(encoding="utf-8"))["token"], token)
+        self.store.remove_app(self.store.server(900)["app_id"])  # and it is given up when the relay refuses it
+        self.secrets.broken = False
+        await next(iter(self.relay.sockets.values())).close()
+        await until(lambda: service.token and service.token != token)
+        self.assertNotIn("token", json.loads(service.config.path.read_text(encoding="utf-8")))
+
+    async def test_a_store_that_cannot_be_read_never_costs_the_connection(self):
+        first = await self.start_app()
+        await self.approve(first)
+        token = first.token
+        await first.stop()
+        self.secrets.broken = True
+        service = Service(self.folder / "a", self.relay_url, self.ollama_url, self.router_url, self.secrets)
+        task = asyncio.create_task(service.run())
+        self.addCleanup(task.cancel)
+        await until(lambda: service.state["problem"])
+        self.assertIn("password store", service.state["problem"])
+        with self.assertRaisesRegex(FriendlyError, "password store"):
+            await service.discord_link()
+        self.assertEqual(len(self.store.apps()), 1)  # it didn't ask for a new key
+        self.secrets.broken = False
+        await until(lambda: service.state["server"])
+        self.assertEqual((service.token, service.state["problem"]), (token, None))
+
+    async def test_asks_for_one_key_even_if_it_cannot_be_saved_at_first(self):
+        service = Service(self.folder / "a", self.relay_url, secrets=self.secrets)
+        service.session = self.http
+        with patch.object(self.secrets, "set", side_effect=StoreProblem):
+            for _ in range(3):
+                with self.assertRaises(FriendlyError):
+                    await service.discord_link()
+        links = await asyncio.gather(service.discord_link(), service.discord_link())
+        self.assertEqual((len(links), len(self.store.apps())), (2, 1))
+        self.assertEqual(self.secrets["relay"], service.token)
 
     async def test_question_asked_while_offline_is_answered_on_return(self):
         service = await self.start_app()
@@ -388,12 +592,12 @@ class ConnectTests(unittest.IsolatedAsyncioTestCase):
         again = await self.start_app()  # still connected after a restart
         self.assertTrue(again.snapshot()["ready"])
         await again.disconnect_openrouter()
-        self.assertEqual((self.secrets, again.snapshot()["ready"]), ({}, False))
+        self.assertEqual((list(self.secrets), again.snapshot()["ready"]), (["relay"], False))
 
     async def test_openrouter_ignores_a_reply_it_did_not_ask_for(self):
         service = await self.start_app()
         self.assertIn("not connected", await self.connect_openrouter(service, state="wrong"))
-        self.assertEqual((self.secrets, service.state["openrouter"]["status"]), ({}, "waiting"))
+        self.assertEqual((list(self.secrets), service.state["openrouter"]["status"]), (["relay"], "waiting"))
         self.assertIn("not connected", await self.connect_openrouter(service, code="bad"))
         await until(lambda: service.state["openrouter"]["status"] == "off")
         self.assertIn("try again", service.state["openrouter"]["error"])
@@ -498,6 +702,84 @@ class PostingTests(unittest.IsolatedAsyncioTestCase):
         edit.assert_not_called()
         self.assertTrue(send.call_args.args[1].startswith("<@7>\n> How?"))
         self.assertEqual(send.call_args.kwargs["allowed_mentions"].to_dict(), {"parse": [], "users": [7]})
+
+
+class ManageTests(unittest.TestCase):
+    """The commands for whoever runs the relay, on a relay.db made by the first version."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        place = patch.dict("os.environ", {"DATA_DIR": folder.name})
+        place.start()
+        self.addCleanup(place.stop)
+
+    def run_command(self, *words) -> str:
+        with contextlib.redirect_stdout(io.StringIO()) as text, \
+             patch("relay.__main__.Store", side_effect=self.open_store):
+            manage(*words)
+        return text.getvalue()
+
+    def open_store(self, path) -> Store:
+        store = Store(path)
+        self.addCleanup(store.db.close)  # Windows can't delete the folder while it is open
+        return store
+
+    def old_relay(self):
+        db = sqlite3.connect(self.folder / "relay.db")
+        db.executescript("""
+            CREATE TABLE apps (id TEXT PRIMARY KEY, token_hash TEXT UNIQUE NOT NULL, created REAL NOT NULL);
+            CREATE TABLE links (state_hash TEXT PRIMARY KEY, app_id TEXT NOT NULL, expires REAL NOT NULL);
+            CREATE TABLE servers (
+                guild_id INTEGER PRIMARY KEY, app_id TEXT UNIQUE NOT NULL, name TEXT NOT NULL, channel_id INTEGER);
+            INSERT INTO apps VALUES ('aaaa', 'x', 1766600000), ('bbbb', 'y', 1766600000), ('cccc', 'z', 1766600000);
+            INSERT INTO servers VALUES (900, 'aaaa', 'First \x1b[31mServer', 50), (901, 'bbbb', 'Second', NULL);""")
+        db.close()
+
+    def test_list_and_remove(self):
+        self.old_relay()
+        lines = self.run_command("apps").splitlines()
+        self.assertEqual([line.split()[0] for line in lines], ["ID", "aaaa", "bbbb", "cccc"])
+        self.assertNotIn("\x1b", lines[1])
+        self.assertIn("Removed", self.run_command("remove", "aaaa"))
+        store = self.open_store(str(self.folder / "relay.db"))
+        self.assertEqual([a["id"] for a in store.apps()], ["bbbb", "cccc"])
+        self.assertIsNone(store.server(900))
+        self.assertEqual(store.server(901)["name"], "Second")
+
+    def test_mistakes_are_explained(self):
+        with self.assertRaisesRegex(SystemExit, "Start the relay once"):
+            self.run_command("apps")
+        self.old_relay()
+        for words, text in ((("remove", "nope"), "no app nope"), (("remove",), "Use:"), (("delete", "aaaa"), "Use:")):
+            with self.assertRaisesRegex(SystemExit, text):
+                self.run_command(*words)
+
+    def test_clean_name(self):
+        self.assertEqual(clean_name(" a\n\tb\u202e\u200bc "), "a b c")
+        self.assertEqual(len(clean_name("x" * 100)), 40)
+        self.assertEqual([clean_name(n) for n in ("", " \n", None, 5)], [None] * 4)
+
+
+class SecretsTests(unittest.TestCase):
+    def test_no_key_and_a_problem_are_told_apart(self):
+        class WindowsError_(Exception):  # Windows' own errors are not KeyringErrors
+            pass
+
+        with patch("app.config.keyring") as store:
+            store.get_password.return_value = None
+            self.assertIsNone(Secrets().get("relay"))
+            for name in ("get_password", "set_password", "delete_password"):
+                getattr(store, name).side_effect = WindowsError_("my-secret-key")
+            with self.assertLogs("skillbot", "ERROR") as logs:
+                with self.assertRaises(StoreProblem):
+                    Secrets().get("relay")
+                with self.assertRaises(StoreProblem):
+                    Secrets().set("relay", "my-secret-key")
+                Secrets().delete("relay")
+        self.assertEqual(len(logs.output), 3)
+        self.assertNotIn("my-secret-key", "".join(logs.output))
 
 
 class PlaceTests(unittest.TestCase):

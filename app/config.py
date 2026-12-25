@@ -1,15 +1,20 @@
 """Where the app keeps its settings and its copy of the docs."""
 
 import json
+import logging
 import os
 import shutil
 import sys
+import threading
 import zlib
 from pathlib import Path
 
 import keyring
-from keyring.errors import KeyringError
+from keyring.errors import PasswordDeleteError
 
+from .docs import FriendlyError
+
+logger = logging.getLogger("skillbot.config")
 ICON = Path(__file__).parent / "ui" / "skillbot.ico"
 
 
@@ -38,32 +43,51 @@ def home() -> Path:
     return Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "skillbot"
 
 
+class StoreProblem(FriendlyError):
+    def __init__(self):
+        super().__init__("This computer's password store isn't available, so SkillBot can't keep its connection "
+                         "safely. Restart the computer, then try again.")
+
+
 class Secrets:
-    """Keys kept in the system's own credential store (Windows Credential Manager, Mac Keychain)."""
+    """Keys kept in the system's own credential store (Windows Credential Manager, Mac Keychain):
+    "relay" is this app's key for the relay, "openrouter" the one for OpenRouter.
+
+    Windows' own errors are not KeyringErrors, so every kind is caught here. Only their type is
+    logged, in case a message ever holds a key."""
+
+    one_at_a_time = threading.Lock()  # on Windows, saving a second key first moves the first one
 
     def get(self, name: str) -> str | None:
-        try:
-            return keyring.get_password(app_name(), name)
-        except KeyringError:
-            return None
+        """None means there is no such key. StoreProblem means it can't be read right now."""
+        with self.one_at_a_time:
+            try:
+                return keyring.get_password(app_name(), name)
+            except Exception as e:
+                logger.error("Reading the %s key failed: %s", name, type(e).__name__)
+                raise StoreProblem from None
 
-    def set(self, name: str, value: str) -> bool:
-        try:
-            keyring.set_password(app_name(), name, value)
-            return True
-        except KeyringError:
-            return False
+    def set(self, name: str, value: str) -> None:
+        with self.one_at_a_time:
+            try:
+                keyring.set_password(app_name(), name, value)
+            except Exception as e:
+                logger.error("Saving the %s key failed: %s", name, type(e).__name__)
+                raise StoreProblem from None
 
     def delete(self, name: str) -> None:
-        try:
-            keyring.delete_password(app_name(), name)
-        except KeyringError:
-            pass
+        with self.one_at_a_time:
+            try:
+                keyring.delete_password(app_name(), name)
+            except PasswordDeleteError:
+                pass  # there was none
+            except Exception as e:
+                logger.error("Deleting the %s key failed: %s", name, type(e).__name__)
 
 
 class Config(dict):
-    """Settings saved as JSON: token, owner, repos ([{name, branch}]), ai ("ollama" or
-    "openrouter"), model (the one chosen on OpenRouter) and autostart (False once turned off here)."""
+    """Settings saved as JSON: owner, repos ([{name, branch}]), ai ("ollama" or "openrouter"), model
+    (the one chosen on OpenRouter) and autostart (False once turned off here). No keys: see Secrets."""
 
     def __init__(self, folder: Path):
         super().__init__()
@@ -83,7 +107,8 @@ class Config(dict):
 
 def remove_everything() -> None:
     """Delete what the app saved. Only its own files, in case the folder holds anything else."""
-    Secrets().delete("openrouter")
+    for name in ("relay", "openrouter"):
+        Secrets().delete(name)
     for name in ("docs", "logs", "window"):
         shutil.rmtree(home() / name, ignore_errors=True)
     for name in ("settings.json", "settings.tmp"):

@@ -16,6 +16,8 @@ Two parts handle your data:
   message content, the member list or anyone's online status.
 - **The names of the server and of the channels it can post in**, so the operator can choose one.
 - **Public docs** of the GitHub projects the operator chose.
+- **The name of the operator's computer**, when they ask for a link to add Skill Bot to Discord. Whoever opens that
+  link and approves it on Discord sees the name, so they know which computer they are connecting.
 
 ## Where questions go
 
@@ -32,17 +34,20 @@ The answer goes back through the relay and is posted in Discord, where everyone 
 
 **On the relay**
 
-- Each connected server's ID and name, the chosen channel, and which app it belongs to.
+- Each connected server's ID and name, the chosen channel, which app it belongs to and the name of that app's
+  computer.
 - Each waiting question, with the IDs of its channel, its message and the person who asked. It is deleted once the
   answer is posted. Unanswered questions expire after 7 days.
 - A fingerprint (hash) of each app's key, not the key itself.
 
-When Skill Bot is removed from a server, the relay deletes that server and its waiting questions.
+When Skill Bot is removed from a server, the relay deletes that server, its waiting questions and the
+computer's name.
 
 **On the operator's computer**
 
 - The settings, a copy of the public docs, and a log of technical problems.
-- The OpenRouter key, if one is connected, in the system's own credential store. The relay never receives it.
+- The app's key for the relay, and the OpenRouter key if one is connected, in the system's own credential store. The
+  relay never receives the OpenRouter key.
 
 Uninstalling the Windows app deletes all of this.
 

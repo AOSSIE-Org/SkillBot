@@ -1,5 +1,8 @@
 """Run the relay: python -m relay
 
+apps         list the apps that use this relay
+remove ID    cancel one app's key and disconnect its server. Other apps don't notice.
+
 On your own computer it reads .env and accepts connections only from that computer. On a host, which
 sets PORT, it accepts connections from everywhere and takes the same settings as variables.
 """
@@ -20,7 +23,7 @@ from aiohttp import web
 from dotenv import load_dotenv
 
 from .discord_bot import SkillBotDiscord
-from .server import Relay
+from .server import Relay, clean_name
 from .store import Store
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -63,7 +66,7 @@ async def main() -> None:
     missing = [n for n, v in zip(names, (client_id, secret, token)) if not v]
     if missing:
         sys.exit(f"Missing settings: {', '.join(missing)}. Add them to .env, or as variables on your host. "
-                 "See README.md, step 1.")
+                 "See DEVELOPMENT.md, step 1.")
 
     url, listen, port, data = place()
     door = reserve(listen, port)
@@ -109,7 +112,31 @@ async def keep_running() -> None:
             wait = min(wait * 2, LONGEST_RETRY_SECONDS)
 
 
+def manage(command: str, *values: str) -> None:
+    """The commands for whoever runs the relay. A running relay follows within a few seconds."""
+    load_dotenv(ROOT / ".env")
+    file = place()[3] / "relay.db"
+    if not file.exists():
+        sys.exit(f"There is no relay.db in {file.parent}. Start the relay once first.")
+    store = Store(str(file))
+    if command == "apps" and not values:
+        print(f"{'ID':18}{'Added':12}{'Computer':42}Discord server")
+        for app in store.apps():
+            added = time.strftime("%Y-%m-%d", time.localtime(app["created"]))
+            print(f"{app['id']:18}{added:12}{app['computer'] or '-':42}{clean_name(app['server']) or '-'}")
+    elif command == "remove" and len(values) == 1:
+        if not store.remove_app(values[0]):
+            sys.exit(f"There is no app {values[0]}. To see all of them: python -m relay apps")
+        print("Removed. Its key no longer works, and its Discord server is disconnected.")
+    else:
+        sys.exit("Use: python -m relay, python -m relay apps, or python -m relay remove ID")
+
+
 if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        sys.stdout.reconfigure(errors="replace")  # server names can hold emoji the terminal can't show
+        manage(*sys.argv[1:])
+        sys.exit()
     if sys.stderr is None:  # started without a window (pythonw), so keep the messages in a file
         log = ROOT / "relay.log"
         small = log.exists() and log.stat().st_size < 1_000_000

@@ -1,3 +1,6 @@
 -r relay/requirements.txt
-pywebview>=5,<7
-keyring>=25,<26
+pywebview==6.2.1
+keyring==25.7.0
+
+# Not used directly: pywebview brings it in, and old versions have known problems.
+bottle==0.13.5

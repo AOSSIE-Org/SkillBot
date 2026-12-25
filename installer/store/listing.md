@@ -32,7 +32,8 @@ What to enter in [Partner Center](https://partner.microsoft.com/dashboard), so e
 
 ## Description
 
-The Store wants the other programs an app needs, and its use of AI, to be named first. The list goes into **Product features**, one line in each box.
+The Store wants the other programs an app needs, and its use of AI, to be named first. The list goes into
+**Product features**, one line in each box.
 
 > SkillBot works with Discord, and with either Ollama (a free AI app you install separately) or an OpenRouter
 > account. Its answers are written by AI, so check anything important.
@@ -57,8 +58,8 @@ The Store wants the other programs an app needs, and its use of AI, to be named 
 
 **Search terms:** discord bot, github, documentation, open source, community, ollama, support
 
-**Pictures:** the three in [`screenshots`](./screenshots), in that order. In the same folder, `poster.png` is the 9:16 poster art and
-`box.png` the 1:1 box art.
+**Pictures:** the three in [`screenshots`](./screenshots), in that order. In the same folder, `poster.png` is
+the 9:16 poster art and `box.png` the 1:1 box art.
 
 ## Submission options
 

@@ -1,4 +1,7 @@
-"""Installs the Store package the way the Store would, then uses, updates and removes it.
+"""Checks the Store package: python installer/store/check.py use|certify
+
+`use` installs it the way the Store would, then uses, updates and removes it. `certify` runs the Windows App
+Certification Kit, the tests Microsoft runs on every app sent to the Store.
 
 Only for GitHub's own Windows computers (.github/workflows/windows-app.yml): it trusts a test
 certificate and closes any running SkillBot. Discord and Ollama are stand-ins.
@@ -11,6 +14,7 @@ import subprocess
 import sys
 import time
 import winreg
+import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -52,7 +56,7 @@ def sign(package: Path) -> None:
             $c = New-SelfSignedCertificate -Type Custom -Subject '{IDENTITY["publisher"]}' -KeyUsage DigitalSignature `
                 -CertStoreLocation Cert:\\CurrentUser\\My -FriendlyName SkillBot `
                 -TextExtension @('2.5.29.37={{text}}1.3.6.1.5.5.7.3.3', '2.5.29.19={{text}}')
-            Export-Certificate $c -FilePath "$env:TEMP\\skillbot.cer" | Out-Null
+            Export-Certificate -Cert $c -FilePath "$env:TEMP\\skillbot.cer" | Out-Null
             Import-Certificate "$env:TEMP\\skillbot.cer" -CertStoreLocation Cert:\\LocalMachine\\TrustedPeople | Out-Null
         }}
         $c.Thumbprint""")
@@ -116,8 +120,31 @@ async def answers(data):
     return lambda _: asyncio.sleep(0, web.json_response(data))
 
 
-async def main() -> None:
+def signed_package() -> Path:
     OUT.mkdir(parents=True, exist_ok=True)
+    package = OUT / "SkillBot.msix"
+    package.write_bytes((build.DIST / "SkillBot.msix").read_bytes())
+    sign(package)
+    return package
+
+
+def certify() -> None:
+    kit = Path(os.environ["ProgramFiles(x86)"]) / "Windows Kits/10/App Certification Kit/appcert.exe"
+    package, report = signed_package(), OUT / "certification.xml"
+    subprocess.run([str(kit), "reset"], capture_output=True)
+    done = subprocess.run([str(kit), "test", "-appxpackagepath", str(package), "-reportoutputpath", str(report)],
+                          capture_output=True, text=True)
+    if not report.exists():
+        return check("the kit makes a report", False, (done.returncode, done.stdout[-3000:], done.stderr[-1000:]))
+    root = ElementTree.parse(report).getroot()
+    for test in root.iter("TEST"):
+        result, optional = test.findtext("RESULT", "").strip(), test.get("OPTIONAL", "").upper() == "TRUE"
+        notes = [m.get("TEXT", "") for m in test.iter("MESSAGE")] if result != "PASS" else []
+        check(test.get("NAME"), result != "FAIL" or optional, " ".join([result, "(optional)" * optional, *notes])[:1500])
+    check("Microsoft's tests as a whole", root.get("OVERALL_RESULT") in ("PASS", "WARNING"), root.get("OVERALL_RESULT"))
+
+
+async def use() -> None:
     store, discord = Store(), Discord()
     relay = Relay(store, "id", "secret", "http://localhost:8787", discord)
     await serve(relay.web_app(), 8787)
@@ -125,10 +152,7 @@ async def main() -> None:
                  web.get("/api/tags", await answers({"models": [{"name": "llama3.2:latest"}]})),
                  web.post("/api/chat", await answers({"message": {"content": "Read the README."}}))], 11434)
 
-    package = OUT / "SkillBot.msix"
-    package.write_bytes((build.DIST / "SkillBot.msix").read_bytes())
-    sign(package)
-    powershell(f"Add-AppxPackage '{package}'")
+    powershell(f"Add-AppxPackage '{signed_package()}'")
     family = powershell(f"(Get-AppxPackage {IDENTITY['name']}).PackageFamilyName")
     check("installs", family, family)
     if not family:
@@ -217,6 +241,6 @@ open({str(report)!r}, "w").write(json.dumps(r))
           and "SkillBot" not in powershell("cmdkey /list"))
 
 
-asyncio.run(main())
+certify() if sys.argv[1:] == ["certify"] else asyncio.run(use())
 print("FAILED:" if failed else "ALL OK", failed or "")
 sys.exit(bool(failed))

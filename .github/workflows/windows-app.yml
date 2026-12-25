@@ -1,5 +1,5 @@
-# Tests the app on Windows, builds the installer and the Microsoft Store package, and installs, uses,
-# updates and removes that package on a clean computer.
+# Tests the app on Windows and builds the installer and the Microsoft Store package. On clean computers, it
+# installs, uses, updates and removes that package, and runs Microsoft's own tests for Store apps on it.
 name: Windows app
 
 on:
@@ -19,9 +19,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  windows:
+    name: ${{ matrix.name }}
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Tests
+            run: python -m unittest discover -s tests -t .
+          - name: Use the Store package
+            run: python installer/build.py --store && python installer/store/check.py use
+          - name: Microsoft's tests
+            run: python installer/build.py --store && python installer/store/check.py certify
+          - name: Build
+            run: python installer/build.py --relay "$env:RELAY" --store && python installer/build.py --relay "$env:RELAY"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,27 +45,16 @@ jobs:
           cache: pip
           cache-dependency-path: "**/requirements*.txt"
       - run: python -m pip install -r requirements-build.txt
-      - name: Tests
-        run: python -m unittest discover -s tests -t .
-      - name: Build the Store package
-        run: python installer/build.py --store
-      - name: Install, use, update and remove it
-        run: python installer/store/check.py
-      - name: Build both for the real relay
+      - name: ${{ matrix.name }}
+        run: ${{ matrix.run }}
         env:
           RELAY: ${{ inputs.relay || 'http://localhost:8787' }}
-        run: |
-          python installer/build.py --relay "$env:RELAY" --store
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python installer/build.py --relay "$env:RELAY"
-          exit $LASTEXITCODE
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && matrix.name != 'Tests'
         with:
-          name: SkillBot for Windows
+          name: ${{ matrix.name == 'Build' && 'SkillBot for Windows' || matrix.name }}
           path: |
-            dist/SkillBot.msix
-            dist/SkillBot-Setup.exe
-            dist/check/*.png
+            ${{ matrix.name == 'Build' && 'dist/SkillBot*.*' || 'dist/check/*.png' }}
+            dist/check/*.xml
           if-no-files-found: ignore
           retention-days: 14

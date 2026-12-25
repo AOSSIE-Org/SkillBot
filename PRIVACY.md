@@ -47,7 +47,7 @@ computer's name.
 
 - The settings, a copy of the public docs, and a log of technical problems.
 - The app's key for the relay, and the OpenRouter key if one is connected, in the system's own credential store. The
-  relay never receives the OpenRouter key.
+  version from the Microsoft Store keeps them encrypted in its own folder. The relay never receives the OpenRouter key.
 
 Uninstalling the Windows app deletes all of this.
 

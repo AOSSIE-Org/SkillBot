@@ -35,8 +35,10 @@ def check(text: str, ok, more="") -> None:
 
 
 def powershell(command: str) -> str:
+    # GitHub runs this from PowerShell 7, whose modules Windows PowerShell can't load.
+    env = {name: value for name, value in os.environ.items() if name.upper() != "PSMODULEPATH"}
     done = subprocess.run(["powershell", "-NoProfile", "-Command", "$ErrorActionPreference='Stop'; " + command],
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, env=env)
     if done.returncode:
         print(done.stderr[-1500:], flush=True)
     return done.stdout.strip()

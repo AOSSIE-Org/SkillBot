@@ -6,7 +6,7 @@ The older bot, which organizations host themselves with their own token, is on t
 
 ## Setup & Run
 
-See [README.md](./README.md). In short, with a test Discord app's details in `.env`:
+See [DEVELOPMENT.md](./DEVELOPMENT.md). In short, with a test Discord app's details in `.env`:
 
 ```bash
 python -m venv venv
@@ -47,6 +47,7 @@ The tests run offline, with stand-ins for Discord, GitHub, Ollama and OpenRouter
 - **Ollama's context is small.** `num_ctx` is 4096, and `Ollama.max_chars` in `app/ai.py` is what fits next to the
   rules and the answer. Raising either costs memory on people's computers.
 - **Write for people who don't code.** The window has no jargon, tokens or settings files.
+- **`README.md` is for communities that may want Skill Bot.** Anything technical goes in `DEVELOPMENT.md`.
 
 ## Contributing
 

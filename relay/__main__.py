@@ -66,7 +66,7 @@ async def main() -> None:
     missing = [n for n, v in zip(names, (client_id, secret, token)) if not v]
     if missing:
         sys.exit(f"Missing settings: {', '.join(missing)}. Add them to .env, or as variables on your host. "
-                 "See README.md, step 1.")
+                 "See DEVELOPMENT.md, step 1.")
 
     url, listen, port, data = place()
     door = reserve(listen, port)

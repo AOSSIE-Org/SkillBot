@@ -41,6 +41,10 @@ silently in the background instead of `python bot.py`.
   `scripts/test_link_and_issue_features.py` — routing/behavior checks, run directly with
   `python scripts/<name>.py`.
 
+After installing `requirements.txt`, run the offline conversation-history regression tests
+with `python -m unittest discover -s tests -v`. They use discord.py's real history iterator
+with a local HTTP fixture and do not require a Discord token or a running Ollama instance.
+
 ## Local Model Constraints (hard budget, not a nice-to-have)
 
 Skill Bot runs `llama3.2` on a single local machine with tight, not generous, headroom

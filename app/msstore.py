@@ -102,6 +102,6 @@ def _task():
 
 
 def restart_after_update() -> None:
-    """The Store closes a running app to update it. This has Windows start it again afterwards."""
+    """If the Store closes SkillBot to update it, this asks Windows to start it again afterwards."""
     after_a_restart_of_windows = 8  # RESTART_NO_REBOOT: then, the automatic start does it
     ctypes.windll.kernel32.RegisterApplicationRestart("--background", after_a_restart_of_windows)

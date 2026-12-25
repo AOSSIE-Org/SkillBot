@@ -86,6 +86,10 @@ enter in the Store is in [`installer/store/listing.md`](./installer/store/listin
 
 `app/msstore.py` has what is different in that version: its folder, its keys and its automatic start.
 
+An update that arrives while the app runs can wait until its next start, which the job checks. If an update closes the
+app instead, Microsoft's documentation says the Store starts it again. Packages installed by hand don't show this, so
+check it with the first update in the Store.
+
 ### 4. Keep the relay running on your own computer
 
 This makes Windows start the relay when you sign in, without a window. Run it in PowerShell from this

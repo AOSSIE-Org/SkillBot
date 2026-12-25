@@ -180,7 +180,7 @@ async def use() -> None:
             print(log.read_text(encoding="utf-8", errors="replace")[-3000:])
         return
     app = next(iter(relay.sockets))
-    await asyncio.sleep(4)
+    await asyncio.sleep(15)  # the very first time, Windows needs a while to draw the page
     picture("first-start")
     token = keys.get_password("", "relay")
     check("its key is encrypted in its own folder", token and store.app_for_token(token) == app and not any(
@@ -197,7 +197,6 @@ async def use() -> None:
     start()
     check("is the same app after a restart", await until(lambda: app in relay.sockets))
     check("starts with Windows once setup is finished", await until(lambda: startup_state() == 2), startup_state())
-    began = time.time()
     await relay.send_question(app, store.add_question(900, 50, 1, 7, "How do I contribute to SkillBot?"))
     check("answers a question", await until(lambda: discord.posted, 60), discord.posted[:1])
     await asyncio.sleep(3)
@@ -224,14 +223,16 @@ open({str(report)!r}, "w").write(json.dumps(r))
     check("the switch in the app turns it off and on", found.get("turned off") and found.get("turned on"), found)
     check("programs it starts, like Ollama, are not part of it", found.get("another program") == "None")
 
-    newer = build.build_store_package("1.0.99")
+    newer, old = build.build_store_package("1.0.99"), pids()
     sign(newer)
-    await asyncio.sleep(max(0, 65 - (time.time() - began)))  # Windows only restarts what ran for a minute
-    old = pids()
-    powershell(f"Add-AppxPackage '{newer}' -ForceApplicationShutdown")
-    check("updates", powershell(f"(Get-AppxPackage {IDENTITY['name']}).Version") == "1.0.99.0")
-    check("runs again after the update, without being opened", await until(
-        lambda: pids() and pids() != old and app in relay.sockets, 60), (old, pids()))
+    powershell(f"Add-AppxPackage '{newer}' -DeferRegistrationWhenPackagesAreInUse")
+    await asyncio.sleep(5)
+    check("keeps running while an update waits", pids() == old and app in relay.sockets, (old, pids()))
+    close()
+    await until(lambda: not relay.sockets)
+    start()
+    check("is the same app after the update", await until(lambda: app in relay.sockets))
+    check("is the new version", powershell("(Get-Process SkillBot).Path").count("_1.0.99.0_"))
     check("keeps its key, settings and automatic start", keys.get_password("", "relay") == token
           and json.loads(settings.read_text(encoding="utf-8"))["owner"] == "AOSSIE-Org" and startup_state() == 2)
 

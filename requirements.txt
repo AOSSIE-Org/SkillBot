@@ -1,5 +1,3 @@
-discord.py==2.7.1
-httpx==0.28.1
-python-dotenv==1.2.2
-idna==3.22
-beautifulsoup4==4.13.3
+-r relay/requirements.txt
+pywebview>=5,<7
+keyring>=25,<26

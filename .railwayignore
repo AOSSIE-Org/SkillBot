@@ -1,0 +1,6 @@
+# Upload only what the relay needs, never .env.
+/*
+!/relay
+!/Dockerfile
+!/.dockerignore
+__pycache__/

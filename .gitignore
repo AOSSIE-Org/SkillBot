@@ -336,3 +336,10 @@ repos/
 gap_log.json
 # Written by the bot at runtime: questions waiting for an answer
 queue_state.*
+
+# SkillBot app and relay
+*.db
+*.db-*
+build/
+dist/
+.home/

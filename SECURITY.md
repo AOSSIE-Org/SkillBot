@@ -7,6 +7,7 @@ This policy applies to the **Skill Bot** repository.
 | Version / Branch | Supported |
 | ---------------- | --------- |
 | `main`           | ✅ Yes    |
+| `self-hosted`    | ✅ Yes    |
 | Other branches   | ❌ No     |
 
 Older versions may not receive security patches.

@@ -2,167 +2,184 @@
   <img src="public/skill_logo.png" alt="Skill Bot logo" width="175" />
 
 <h1>Skill Bot</h1>
-<h3>A free, local Discord bot that answers contributor questions from your repositories' own docs</h3>
+<h3>Answers questions in your Discord server from your projects' own docs</h3>
 </div>
 
-**Skill Bot** is a Discord bot that answers contributors' questions about your project's repositories, using each repository's own Markdown docs as its source.
+Contributors ask the same setup and "where do I start" questions again and again. With Skill Bot they
+type `/ask` in Discord and get an answer from your GitHub organization's own docs, with a link to the
+file it came from.
 
-It works for any organization or project that uses Discord. It runs on a local model, so there are no API fees and no rate limits.
+You install a small Windows app, add Skill Bot to your server with one button and choose your
+projects. The answers are written by an AI on your own computer, or by one you connect through
+OpenRouter. Nobody copies a token or an API key.
 
-* **Why:** contributors ask the same setup and "where do I start" questions again and again on Discord, and maintainers spend their time repeating answers that are already written down.
-* **Who:** open-source communities, and any team that talks to contributors on Discord.
-* **What:** a bot that works out which repository a question is about, picks the docs from that repository that match the question, and answers with a local model (Ollama).
-* **How:** list your repositories and their docs in `repo_metadata.py`, add a Discord token, and run `bot.py`.
+> **Early version.** Skill Bot's shared service, the relay, isn't public yet, so there is nothing to
+> download. For now you run both parts yourself, as described below.
+>
+> **Looking for the bot you host yourself, with your own Discord token?** It is on the
+> [`self-hosted`](https://github.com/AOSSIE-Org/SkillBot/tree/self-hosted) branch. If you have a copy of it, get
+> updates with `git pull upstream self-hosted`, not `main`.
 
-At startup and once a day, it copies the docs you listed from each repository into `repos/`. For each question it sends the local model only the files that question needs, so it runs well on an ordinary computer.
+## How it works
 
-**Example:** [aossie-skillbot](https://github.com/kpj2006/aossie-skillbot) is a copy of this template set up for AOSSIE, covering 52 projects. Its [`repo_metadata.py`](https://github.com/kpj2006/aossie-skillbot/blob/main/repo_metadata.py) shows a real configuration: keywords, doc folders, a shared rules repository, and repositories on non-default branches.
-
----
-
-## 🚀 Key Features
-
-* **Repository Routing**: Detects which repository a question is about from its name and keywords, falling back to local LLM classification.
-* **Small Prompts for Local Models**: Sends only the docs whose names match the question, within a fixed size budget, however many docs you list.
-* **Thread-per-Query**: Every new question gets its own Discord thread, so the main channel stays clean and history stays scoped.
-* **Clarifying Questions**: Asks a focused follow-up when a question is ambiguous, before answering.
-* **Fully Local Inference**: Uses a local Ollama model (such as `llama3.2` or `qwen2.5:7b`). No contributor data leaves the machine and there are no API costs.
-* **Question Queue**: Answers questions one at a time, in order. The queue is saved to disk, so a restart loses nothing, and questions posted while the bot was offline (in the channel or its threads) are added when it starts.
-* **Gap Log**: Questions it couldn't route to a repository, or found no docs for, are appended to `gap_log.json`, a plain JSON file maintainers can read to see which docs are missing.
-
----
-
-## 💻 Tech Stack
-
-* **Discord Bot Framework**: Discord.py (with Message Content Intent enabled)
-* **Local Model Server**: Ollama
-* **Programming Language**: Python 3.10+
-* **HTTP Client**: httpx (async requests to Ollama API)
-* **Configuration & Environment**: dotenv (dotenv-based configuration)
-
----
-
-## 🏁 Set Up Skill Bot for Your Organization
-
-You need a machine that stays on (a server, a spare PC, or your own computer) to run the bot and the local model.
-
-### 1. Make your copy
-
-Click **Use this template** at the top of this page and create a copy in your organization (for example `your-org/skillbot`). Clone it on the machine that will run the bot:
-
-```bash
-git clone https://github.com/your-org/skillbot.git
-cd skillbot
+```text
+/ask in Discord  →  relay  →  Skill Bot app on your computer  →  relay  →  answer in Discord
 ```
 
-### 2. List your repositories and their docs
+- **The relay** (`relay/`) runs once, for everyone. It holds the one Discord bot token, links servers to
+  apps and passes questions and answers along. It runs no AI.
+- **The app** (`app/`) is run by one person in each community. It reads the docs and gets the
+  answers from the AI they chose.
 
-Open [`repo_metadata.py`](./repo_metadata.py) and replace the example entry with your repositories:
+If the app is off, questions are saved and answered when it is back. [PRIVACY.md](PRIVACY.md) says what
+is kept, and where.
 
-```python
-REPO_METADATA = {
-    "EduAid": {
-        "url": "https://github.com/your-org/EduAid",       # add /tree/<branch> for another branch
-        "description": "Generates quizzes from any text",   # shown when the bot asks which project
-        "keywords": ["quiz", "quiz generator"],             # optional; the name already matches
-        "docs": ["README.md", "CONTRIBUTING.md", "docs/"],  # optional; defaults to ["README.md"]
-    },
-}
-```
+## Choosing an AI
 
-In `docs`, a path ending in `.md` copies that one file, and any other path copies every `.md` file in that folder. For a full working list, see [AOSSIE's `repo_metadata.py`](https://github.com/kpj2006/aossie-skillbot/blob/main/repo_metadata.py).
+| | On this computer | OpenRouter |
+|---|---|---|
+| AI | Ollama with `llama3.2` | Gemini, GPT, Claude and others |
+| Cost | Free | The person pays OpenRouter for what they use |
+| Setup | About 2 GB to download | Approve SkillBot on OpenRouter's page |
+| Who sees questions and docs | Stays on the computer | OpenRouter and the company behind the chosen AI |
 
-* **List only the repositories contributors ask about.** Every entry is one more option the local model has to choose between when a question doesn't name a project, so a short list gives better answers than your whole organization.
-* **A shared skills or policies repository is just another entry.** Give it keywords such as `"onboarding"` or `"ai policy"` so those questions reach it.
+The OpenRouter key goes straight from OpenRouter to the app and is kept in the system's
+credential store. The relay never sees it.
 
-Commit the change, so your copy keeps your list. To check it, run `python scripts/update_subtrees.py`: it copies the docs into `repos/` and warns about any path it can't find.
+## Run it from the source code
 
-### 3. Name docs so the bot can find them
+You need Python 3.12 or newer and your own test Discord app, so no one has to share a bot token. The relay and
+the app run on the same computer, and the relay accepts connections only from it.
 
-The bot doesn't send every copied doc to the model. For each question it sends:
+### 1. Create a test Discord app (once)
 
-| Doc | When |
-|---|---|
-| `README.md` | Overview questions ("what is", "how", "help"), first 2,000 characters |
-| A doc whose file or folder name matches the question | For example, `CONTRIBUTING.md` for "how do I contribute?", `docs/setup.md` for "how do I install it?", `testing.md` for test questions |
+Use a new app, not one a community already uses, and add it to a private test server.
 
-Other matched docs are capped at 2,000 characters each and 4,000 in total, so a long `docs` list never slows the model down. Clear file names (`setup.md`, `testing.md`, `deployment.md`, `architecture.md`, `CONTRIBUTING.md`) get the best results.
+1. Open <https://discord.com/developers/applications>, click **New Application** and name it.
+2. On the **OAuth2** page, add this redirect and save: `http://localhost:8787/callback`
+3. Copy `.env.example` to `.env`. From the same page, fill in the client ID and client secret.
+4. On the **Bot** page, click **Reset Token** and put the token in `.env`.
 
-Repositories that use the `.agent/` layout (`.agent/info/operational-data.md`, `.agent/core/architecture.md`, `.agent/instructions/*.md`) can list `".agent"` in `docs`. Those two files are then sent with every question, and the instruction files when the question is about them.
+Leave the privileged intents off. SkillBot doesn't read people's messages.
 
-### 4. Install Python and the local model
+### 2. Run it
 
-* **Python 3.10+**
-* **[Ollama](https://ollama.com/download)**, then pull a model: `ollama pull llama3.2`
-* Optional: the **[GitHub CLI](https://cli.github.com/)**, logged in with `gh auth login`, if you want contributors to be able to ask the bot to open issues.
-
-```bash
+```sh
 python -m venv venv
-source venv/bin/activate        # Windows (PowerShell): .\venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+venv/Scripts/python -m pip install -r requirements.txt   # Mac and Linux: venv/bin/python
+venv/Scripts/python -m relay     # first terminal
+venv/Scripts/python -m app       # second terminal
 ```
 
-### 5. Create the Discord bot
+The app keeps its settings, docs and log in the system's app data folder
+(`%LOCALAPPDATA%\SkillBot` on Windows).
 
-1. In the [Discord Developer Portal](https://discord.com/developers/applications), click **New Application**, open **Bot**, and turn on **Message Content Intent**. Copy the bot token.
-2. Under **OAuth2 → URL Generator**, tick the `bot` scope and these permissions: View Channels, Send Messages, Create Public Threads, Send Messages in Threads, Read Message History. Open the generated link to add the bot to your server.
-3. In Discord, turn on **Settings → Advanced → Developer Mode**, then right-click the channel where contributors ask questions and choose **Copy Channel ID**.
+On Windows, closing the window leaves SkillBot running, with an icon by the clock. Right-click the
+icon to quit. Only one copy runs at a time, so quit the copy you started from the source code before
+you open the installed one.
 
-### 6. Configure
+### 3. Build the Windows installer
 
-```bash
-cp .env.example .env
+```sh
+winget install JRSoftware.InnoSetup
+venv/Scripts/python -m pip install -r requirements-build.txt
+venv/Scripts/python installer/build.py --relay https://your-relay.example.org
 ```
 
-```env
-DISCORD_TOKEN=your_discord_bot_token
-DISCORD_CHANNEL_ID=your_channel_id
-ORG_NAME=Your Org               # optional: your organization's name, used in the model's instructions
+This makes `dist/SkillBot-Setup.exe`. It needs no admin rights and asks no questions. Without
+`--relay` the app looks for a relay on the same computer, which is only useful for testing. The
+version number is in `app/__init__.py`.
+
+The installed app:
+
+- starts by itself when the person signs in, from the moment setup is finished. They can turn that
+  off in SkillBot or in Windows' own startup settings.
+- starts Ollama when it needs it, if Ollama is the chosen AI.
+- keeps its settings when a newer installer is run over it.
+- deletes its settings, docs and OpenRouter key when it is uninstalled.
+
+### 4. Keep the relay running on your own computer
+
+This makes Windows start the relay when you sign in, without a window. Run it in PowerShell from this
+folder. Messages go to `relay.log`.
+
+```powershell
+$me = "$env:USERDOMAIN\$env:USERNAME"
+Register-ScheduledTask 'SkillBot relay' `
+  -Action (New-ScheduledTaskAction "$PWD\venv\Scripts\pythonw.exe" '-m relay' "$PWD") `
+  -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $me) `
+  -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit 0)
+Start-ScheduledTask 'SkillBot relay'
 ```
 
-Other settings, all optional, are described in [`.env.example`](./.env.example): the model (`OLLAMA_MODEL`), its context size (`OLLAMA_NUM_CTX`), how often docs are refreshed (`SYNC_INTERVAL_HOURS`), and how long to wait for Ollama before logging what is wrong (`OLLAMA_WAIT_TIMEOUT_SECONDS`).
+`Stop-ScheduledTask 'SkillBot relay'` stops it until you next sign in.
+`Unregister-ScheduledTask 'SkillBot relay'` removes it.
 
-### 7. Run
+`/ask` works only while this computer is on, and only for a SkillBot app on this same computer.
+### 5. Put the relay online
 
-```bash
-python bot.py
+It has to be on all the time, so it needs a host. Any host that runs a `Dockerfile` and keeps a
+folder works. On [Railway](https://docs.railway.com/pricing/free-trial) the free plan's $5 of monthly
+usage is enough: the relay needs about 40 MB of memory, roughly $0.40 a month.
+
+```sh
+npm i -g @railway/cli
+railway login
+railway init --name skillbot-relay
+railway add --service relay
+railway volume add --mount-path /data
+railway domain                    # prints the relay's address
+railway variable set DISCORD_CLIENT_ID=...
+railway variable --set-from-stdin DISCORD_CLIENT_SECRET
+railway variable --set-from-stdin DISCORD_BOT_TOKEN
+railway up
 ```
 
-On startup the bot copies the docs into `repos/`, then answers questions in the channel. It refreshes them every 24 hours. On Windows, `start_bot_hidden.vbs` runs it in the background.
+Then:
 
-### Keeping it useful
+1. In the Discord Developer Portal, on the **OAuth2** page, add `https://<address>/callback` as a redirect.
+2. Stop the relay on your own computer. Two relays with the same bot token would both answer `/ask`.
+3. Build the installer with `--relay https://<address>`.
 
-* **Read `gap_log.json`.** It lists questions the bot couldn't route or had no docs for, which tells you which docs to write next, or which keyword to add to `repo_metadata.py`.
-* **Get updates** by pulling from the Skill Bot repository you made your copy from: `git remote add upstream <its URL>`, then `git pull upstream main`. `repos/` is not tracked by git, so updates never touch your docs. If `repo_metadata.py` conflicts, keep your version.
+The address is built into the installer, so changing it later means everyone has to install again.
+Use your own domain before you give SkillBot to many people. Railway's free plan can't do that for a
+relay; its $5 a month plan can.
 
----
+On a host the relay reads `PORT`, `RELAY_URL` (its public address) and `DATA_DIR` (the folder that is
+kept). Railway sets all of these by itself. `.env` is never uploaded: `.railwayignore` and
+`.dockerignore` let only the relay's own files through.
 
-## 🛠️ Development
+## Tests
 
-To work on Skill Bot itself, fork and clone [AOSSIE-Org/SkillBot](https://github.com/AOSSIE-Org/SkillBot), then follow steps 4, 6 and 7 above (Python 3.10+, Ollama running locally with the configured model pulled, `.env` with your Discord bot token and channel ID). Discuss your work in the [project's Discord channel](https://discord.com/channels/1022871757289422898/1458764598562783323).
-
-Before committing, check formatting and hygiene with `pre-commit`:
-
-```bash
-pip install pre-commit
-pre-commit install
-pre-commit run --all-files
+```sh
+venv/Scripts/python -m unittest discover -s tests -t .
 ```
 
-Code conventions:
+They run offline, with stand-ins for Discord, GitHub, Ollama and OpenRouter.
 
-* Follow PEP 8. Use type hints where applicable (e.g. `async def handle_query(message: discord.Message) -> None`) and write docstrings for functions, methods and classes, describing their parameters and return values.
-* The bot uses `discord.py` and `httpx` async clients: keep all network and Discord calls async-safe and never block the event loop with synchronous operations.
-* Use the configured `logging` logger (`logger.info`, `logger.error`, etc.) instead of `print` statements or debugging logs.
+## Known gaps
 
----
+These have to be done before the relay is opened to other communities:
 
-## 🙌 Contributing
+- Add a way to cancel one app's key.
+- "Copy link for your admin": show the admin which computer they are connecting before they
+  approve, so nobody can trick them into linking a stranger's app.
+- Move the app's relay token from `settings.json` to the credential store too (`Secrets` in
+  `app/config.py`).
 
-Contributions are welcome. See the [Contribution Guidelines](./CONTRIBUTING.md).
+And later:
 
----
+- Publish the app in the Microsoft Store, or sign the installer. Until then Windows warns people who
+  download it that the publisher is unknown. A Store version needs its own way to start
+  automatically (see `app/autostart.py`).
+- Make a Mac version. The app runs there from the source code, but without the icon, automatic start
+  or an installer.
+- Connect a Claude account directly, through Anthropic's Linked billing.
 
-## 📍 License
+## Contributing
+
+Contributions are welcome. See the [Contribution Guidelines](./CONTRIBUTING.md) and [AGENTS.md](./AGENTS.md).
+
+## License
 
 This project is licensed under the GNU General Public License v3.0. See the [LICENSE](LICENSE) file for details.

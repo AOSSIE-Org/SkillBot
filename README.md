@@ -5,6 +5,10 @@
 <h3>A free, local Discord bot that answers contributor questions from your repositories' own docs</h3>
 </div>
 
+> **This is the self-hosted version of Skill Bot**, on the `self-hosted` branch. You run it with your own Discord
+> bot token. If you already have a copy, get updates with `git pull upstream self-hosted`, not `main`: `main` is for
+> the Skill Bot desktop app.
+
 **Skill Bot** is a Discord bot that answers contributors' questions about your project's repositories, using each repository's own Markdown docs as its source.
 
 It works for any organization or project that uses Discord. It runs on a local model, so there are no API fees and no rate limits.
@@ -48,11 +52,14 @@ You need a machine that stays on (a server, a spare PC, or your own computer) to
 
 ### 1. Make your copy
 
-Click **Use this template** at the top of this page and create a copy in your organization (for example `your-org/skillbot`). Clone it on the machine that will run the bot:
+Create an empty repository in your organization (for example `your-org/skillbot`). On the machine that will run the bot, copy this branch into it:
 
 ```bash
-git clone https://github.com/your-org/skillbot.git
+git clone -b self-hosted https://github.com/AOSSIE-Org/SkillBot.git skillbot
 cd skillbot
+git remote rename origin upstream
+git remote add origin https://github.com/your-org/skillbot.git
+git push -u origin self-hosted
 ```
 
 ### 2. List your repositories and their docs
@@ -133,13 +140,13 @@ On startup the bot copies the docs into `repos/`, then answers questions in the 
 ### Keeping it useful
 
 * **Read `gap_log.json`.** It lists questions the bot couldn't route or had no docs for, which tells you which docs to write next, or which keyword to add to `repo_metadata.py`.
-* **Get updates** by pulling from the Skill Bot repository you made your copy from: `git remote add upstream <its URL>`, then `git pull upstream main`. `repos/` is not tracked by git, so updates never touch your docs. If `repo_metadata.py` conflicts, keep your version.
+* **Get updates** by pulling from the Skill Bot repository you made your copy from: `git remote add upstream https://github.com/AOSSIE-Org/SkillBot.git` (once), then `git pull upstream self-hosted`. `repos/` is not tracked by git, so updates never touch your docs. If `repo_metadata.py` conflicts, keep your version.
 
 ---
 
 ## 🛠️ Development
 
-To work on Skill Bot itself, fork and clone [AOSSIE-Org/SkillBot](https://github.com/AOSSIE-Org/SkillBot), then follow steps 4, 6 and 7 above (Python 3.10+, Ollama running locally with the configured model pulled, `.env` with your Discord bot token and channel ID). Discuss your work in the [project's Discord channel](https://discord.com/channels/1022871757289422898/1458764598562783323).
+To work on the self-hosted version, fork [AOSSIE-Org/SkillBot](https://github.com/AOSSIE-Org/SkillBot) with all its branches, clone the `self-hosted` branch, open pull requests against it, and follow steps 4, 6 and 7 above (Python 3.10+, Ollama running locally with the configured model pulled, `.env` with your Discord bot token and channel ID). Discuss your work in the [project's Discord channel](https://discord.com/channels/1022871757289422898/1458764598562783323).
 
 Before committing, check formatting and hygiene with `pre-commit`:
 

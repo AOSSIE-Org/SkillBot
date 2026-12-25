@@ -1,6 +1,6 @@
 # Security Policy
 
-This policy applies to the **Skill Bot** repository.
+This policy applies to the **SkillBot** repository.
 
 ## Supported Versions
 
@@ -46,6 +46,6 @@ Once a vulnerability report is received:
 
 We kindly ask reporters to avoid public disclosure until a fix has been released, allowing us to protect users effectively.
 
-We appreciate responsible disclosure and thank you for helping keep Skill Bot secure and reliable.
+We appreciate responsible disclosure and thank you for helping keep SkillBot secure and reliable.
 
 For general discussions or non-sensitive communication, you can also reach out through our official Discord server: https://discord.gg/hjUhu33uAn

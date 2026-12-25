@@ -1,6 +1,6 @@
-# AGENTS.md — Skill Bot
+# AGENTS.md — SkillBot
 
-Skill Bot answers `/ask` questions in Discord from a GitHub organization's own docs. It has two parts: a
+SkillBot answers `/ask` questions in Discord from a GitHub organization's own docs. It has two parts: a
 relay that holds the one Discord token, and a desktop app that each community runs on its own computer.
 The older bot, which organizations host themselves with their own token, is on the `self-hosted` branch.
 
@@ -49,7 +49,7 @@ The tests run offline, with stand-ins for Discord, GitHub, Ollama and OpenRouter
 - **Ollama's context is small.** `num_ctx` is 4096, and `Ollama.max_chars` in `app/ai.py` is what fits next to the
   rules and the answer. Raising either costs memory on people's computers.
 - **Write for people who don't code.** The window has no jargon, tokens or settings files.
-- **`README.md` is for communities that may want Skill Bot.** Anything technical goes in `DEVELOPMENT.md`.
+- **`README.md` is for communities that may want SkillBot.** Anything technical goes in `DEVELOPMENT.md`.
 
 ## Contributing
 

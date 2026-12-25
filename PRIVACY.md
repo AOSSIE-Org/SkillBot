@@ -1,6 +1,6 @@
 # Privacy Policy
 
-This policy covers the **Skill Bot** app and its relay: what they read, what they keep, and where data
+This policy covers the **SkillBot** app and its relay: what they read, what they keep, and where data
 goes. The self-hosted bot has its own policy, on the
 [`self-hosted`](https://github.com/AOSSIE-Org/SkillBot/blob/self-hosted/PRIVACY.md) branch.
 
@@ -10,13 +10,13 @@ Two parts handle your data:
 - **The relay** passes questions and answers between Discord and that app. Whoever runs the relay can
   technically see what passes through it.
 
-## What Skill Bot reads
+## What SkillBot reads
 
-- **Questions typed with `/ask`.** Skill Bot can't read other messages: it doesn't ask Discord for access to
+- **Questions typed with `/ask`.** SkillBot can't read other messages: it doesn't ask Discord for access to
   message content, the member list or anyone's online status.
 - **The names of the server and of the channels it can post in**, so the operator can choose one.
 - **Public docs** of the GitHub projects the operator chose.
-- **The name of the operator's computer**, when they ask for a link to add Skill Bot to Discord. Whoever opens that
+- **The name of the operator's computer**, when they ask for a link to add SkillBot to Discord. Whoever opens that
   link and approves it on Discord sees the name, so they know which computer they are connecting.
 
 ## Where questions go
@@ -40,7 +40,7 @@ The answer goes back through the relay and is posted in Discord, where everyone 
   answer is posted. Unanswered questions expire after 7 days.
 - A fingerprint (hash) of each app's key, not the key itself.
 
-When Skill Bot is removed from a server, the relay deletes that server, its waiting questions and the
+When SkillBot is removed from a server, the relay deletes that server, its waiting questions and the
 computer's name.
 
 **On the operator's computer**
@@ -51,11 +51,11 @@ computer's name.
 
 Uninstalling the Windows app deletes all of this.
 
-Skill Bot does not sell, rent or share any of this data.
+SkillBot does not sell, rent or share any of this data.
 
 ## Your choices
 
-- Don't use `/ask` if you don't want Skill Bot to handle your question.
+- Don't use `/ask` if you don't want SkillBot to handle your question.
 - To ask what is kept about you, or to have it removed, contact the maintainers of the Discord server.
 
 ## Changes

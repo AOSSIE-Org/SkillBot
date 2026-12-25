@@ -35,6 +35,8 @@ class GetRepoPathTest(unittest.TestCase):
 
     def test_ignores_same_named_folder_in_launch_directory(self) -> None:
         self._write_doc(self.launch_dir / "Example-Project", "local notes")
+        # A repos/ folder next to wherever the bot was started is not the synced one either.
+        self._write_doc(self.launch_dir / "repos" / "Example-Project", "launch-relative notes")
         self.assertIsNone(repo_router.get_repo_path("Example-Project"))
         self.assertEqual(repo_router.load_repo_context("Example-Project", "how do I setup"), "")
 

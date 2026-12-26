@@ -99,9 +99,9 @@ data is never sold. [PRIVACY.md](PRIVACY.md) explains exactly what is read, wher
 
 ## Security
 
-SkillBot's code is open, so anyone can check what it does. Every change that goes into it is scanned for security
-problems, for leaked passwords and keys, and for dependencies with known vulnerabilities. The scan for leaked passwords
-and keys also runs every day, and the others every week.
+SkillBot's code is open, so anyone can check what it does. Each time it is updated, it is scanned for security problems,
+for leaked passwords and keys, and for dependencies with known vulnerabilities. The scan for leaked passwords and keys
+also runs every day, and the others every week.
 
 ## Good to know
 

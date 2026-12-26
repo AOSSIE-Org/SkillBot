@@ -3,6 +3,9 @@
 name: Windows app
 
 on:
+  push: # keeps the "tests" badge in the README up to date
+    branches: [main]
+    paths: ["app/**", "installer/**", "relay/**", "tests/**", "requirements*.txt", ".github/workflows/windows-app.yml"]
   pull_request:
     paths: ["app/**", "installer/**", "relay/**", "tests/**", "requirements*.txt", ".github/workflows/windows-app.yml"]
   workflow_dispatch:
@@ -15,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-app-${{ github.ref }}
+  group: windows-app-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

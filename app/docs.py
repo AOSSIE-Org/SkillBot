@@ -134,15 +134,36 @@ def clean(markdown: str) -> str:
 def split(markdown: str) -> list[str]:
     """Split at headings (not at # comments inside code), keeping parts under CHUNK_CHARS."""
     parts, current, in_code = [], "", False
+
     for line in clean(markdown).splitlines(keepends=True):
         if line.lstrip().startswith("```"):
             in_code = not in_code
+
         heading = not in_code and re.match(r"#{1,6} ", line)
-        if (heading or len(current) + len(line) > CHUNK_CHARS) and current.strip():
-            parts.append(current.strip())
+
+        if heading and current.strip():
+            parts.append(current)
             current = ""
-        current += line[:CHUNK_CHARS]
-    return parts + ([current.strip()] if current.strip() else [])
+
+        while line:
+            available = CHUNK_CHARS - len(current)
+
+            if available == 0:
+                parts.append(current)
+                current = ""
+                available = CHUNK_CHARS
+
+            current += line[:available]
+            line = line[available:]
+
+            if line:
+                parts.append(current)
+                current = ""
+
+    if current:
+        parts.append(current)
+
+    return parts
 
 
 class Docs:

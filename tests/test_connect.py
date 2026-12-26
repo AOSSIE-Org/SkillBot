@@ -861,6 +861,14 @@ class DocsTests(unittest.IsolatedAsyncioTestCase):
     def test_split_ignores_comments_in_code(self):
         self.assertEqual(len(split("# One\n```sh\n# not a heading\nnpm i\n```\n# Two\ntext")), 2)
 
+    def test_split_preserves_long_lines(self):
+        content = "word " * 699 + "word"
+        parts = split(content)
+        reconstructed = "".join(parts)
+
+        self.assertGreater(len(parts), 1)
+        self.assertEqual(reconstructed, content)
+
     def test_named_repository_wins(self):
         with tempfile.TemporaryDirectory() as folder:
             repos = []

@@ -29,9 +29,9 @@
   <a class="brand" href="#main"><img src="img/logo.webp" alt="" width="40" height="40">SkillBot</a>
   <nav aria-label="Page">
     <a href="#why">Why</a>
+    <a href="#setup">Setup</a>
     <a href="#cost">Cost</a>
     <a href="#features">Features</a>
-    <a href="#setup">Setup</a>
     <a href="https://github.com/AOSSIE-Org/SkillBot">GitHub</a>
   </nav>
   <a class="pill" href="#get">Get SkillBot</a>
@@ -95,34 +95,47 @@ cd OrgExplorer</pre></li>
 <section class="why" id="why">
   <div class="card wide">
     <div class="words">
-      <h2>You already answered this one</h2>
-      <p>New contributors all need the same things first: how to set it up, where to start, how to run the tests. It's in your docs. They ask anyway, and you stop coding to type it out again.</p>
-      <p>You do this for free, and there's no support team to hand it to. Now there's SkillBot.</p>
-      <div class="switch" data-for="week" role="group" aria-label="The same week, without or with SkillBot">
-        <button type="button" value="a" aria-pressed="true">Without SkillBot</button>
-        <button type="button" value="b" aria-pressed="false">With SkillBot</button>
+      <h2>You had one free hour tonight</h2>
+      <p>You open your editor. Then Discord pings: "How do I set this up?" It's in the README, but you stop, find the steps and type them out again. Two more pings, and the evening is over.</p>
+      <p class="trap">Answer, and your hour is gone. Don't, and a newcomer waits.</p>
+      <p>You do this for free, and there's nobody to hand it to. Now there's SkillBot.</p>
+      <div class="switch" data-for="evening" role="group" aria-label="The same evening, without or with SkillBot">
+        <button type="button" value="a" aria-pressed="false">Without SkillBot</button>
+        <button type="button" value="b" aria-pressed="true">With SkillBot</button>
       </div>
     </div>
-    <div class="art night week" id="week" data-show="a" aria-live="polite">
-      <h3>An example week</h3>
-      <ol>
-        <li><span>Monday</span>
-          <p><kbd class="only-b">/ask</kbd> How do I set this up?</p>
-          <p class="only-a you"><b>You</b> Hi! It's in the README. First clone the repo, then…</p>
-          <p class="only-b bot"><b>SkillBot</b> Follow these steps… <i>From: README.md</i></p></li>
-        <li><span>Wednesday</span>
-          <p><kbd class="only-b">/ask</kbd> How to run this project locally?</p>
-          <p class="only-a you"><b>You</b> Same steps as I sent on Monday, scroll up a bit</p>
-          <p class="only-b bot"><b>SkillBot</b> Follow these steps… <i>From: README.md</i></p></li>
-        <li><span>Saturday, 23:40</span>
-          <p><kbd class="only-b">/ask</kbd> hey, how do I set it up?</p>
-          <p class="only-a you"><b>You</b> <em>typing…</em></p>
-          <p class="only-b bot"><b>SkillBot</b> Follow these steps… <i>From: README.md</i></p></li>
-      </ol>
-      <p class="tally only-a"><b>3</b> times you stopped to answer</p>
-      <p class="tally only-b"><b>0</b> times you stopped to answer</p>
+    <div class="art night evening" id="evening" data-show="b">
+      <p class="clock" id="clock">22:00</p>
+      <pre aria-label="The code you write that evening"><span class="on"><b>export function</b> find(text) {</span><span class="on">  <b>const</b> words = split(text)</span><span class="on">  <b>return</b> notes</span><span class="on">    .filter(hasAll(words))</span><span class="on">    .sort(newestFirst)</span><span class="on">}</span><span class="on"><i>// 4 tests passed</i></span></pre>
+      <ul>
+        <li class="on">How do I set this up?<em class="only-a">You stop and type it out</em><em class="only-b">SkillBot answered</em></li>
+        <li class="on">Where do I start?<em class="only-a">You stop and look for the link</em><em class="only-b">SkillBot answered</em></li>
+        <li class="on">hey, how do I set it up?<em class="only-a">You stop. Again</em><em class="only-b">SkillBot answered</em></li>
+      </ul>
+      <p class="tally on only-a">One line of code tonight.</p>
+      <p class="tally on only-b">Search is finished, tests and all.</p>
+      <img class="only-b" src="img/mascot-happy.webp" alt="" width="640" height="652" loading="lazy">
     </div>
   </div>
+</section>
+
+<section class="setup" id="setup">
+  <h2>Set it up once</h2>
+  <p class="lead">The next "How do I set this up?" isn't yours to answer.</p>
+  <div class="film">
+    <video id="film" controls muted loop playsinline preload="none" poster="img/setup.webp" width="1280" height="800" aria-label="Setting up SkillBot in one shot: get the app, add it to Discord, choose projects and a channel, choose the AI, and a first question is answered. There is no sound.">
+      <source src="video/setup-tall.mp4" type="video/mp4" media="(max-width: 760px)">
+      <source src="video/setup.mp4" type="video/mp4">
+    </video>
+  </div>
+  <ol id="parts">
+    <li><button type="button" data-from="0"><b>Get SkillBot</b><span>Free, from the Microsoft Store.</span></button></li>
+    <li><button type="button" data-from="4.8"><b>Add it to Discord</b><span>Click, pick your server and approve.</span></button></li>
+    <li><button type="button" data-from="12.3"><b>Choose your projects</b><span>From your GitHub organization or username.</span></button></li>
+    <li><button type="button" data-from="19.4"><b>Choose your AI</b><span>Take the free one, or connect another.</span></button></li>
+    <li><button type="button" data-from="24.6"><b>People can ask</b><span>Close the window. SkillBot keeps running.</span></button></li>
+  </ol>
+  <p class="note">Nothing to program, no server to set up, and no tokens or API keys to copy.<span id="soon"> SkillBot is coming to the Microsoft Store.</span></p>
 </section>
 
 <section class="cost" id="cost">
@@ -221,16 +234,6 @@ cd OrgExplorer</pre></li>
   </article>
 </section>
 
-<section class="setup" id="setup">
-  <h2>Three steps, then back to your code</h2>
-  <p class="lead">There's nothing to program, no server to set up, and no tokens or API keys to copy.</p>
-  <ol>
-    <li><img src="img/step-1.webp" alt="SkillBot's window with the button Add to Discord" width="760" height="988" loading="lazy"><h3>Add it to Discord</h3><p>Click one button and pick your server.</p></li>
-    <li><img src="img/step-2.webp" alt="A list of GitHub projects to select, and the Discord channel people can ask in" width="760" height="988" loading="lazy"><h3>Choose your projects</h3><p>Enter your GitHub organization or username, and select what people ask about.</p></li>
-    <li><img src="img/step-3.webp" alt="A choice between an AI on this computer and OpenRouter" width="760" height="988" loading="lazy"><h3>Choose your AI</h3><p>Take the free one, or connect another. Then people can start asking.</p></li>
-  </ol>
-</section>
-
 <section class="community" id="community">
   <a class="card live" href="https://discord.gg/hjUhu33uAn">
     <span class="count"><i></i><span id="online">Open to everyone</span></span>
@@ -248,7 +251,7 @@ cd OrgExplorer</pre></li>
 
 <section class="last" id="get">
   <img src="img/mascot-happy.webp" alt="" width="640" height="652" loading="lazy">
-  <h2>Get back to your code</h2>
+  <h2>Keep your next free hour</h2>
   <div class="get" data-get>
     <a class="button light" href="https://discord.gg/hjUhu33uAn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span>Coming to the Microsoft Store</span></a>
     <p class="note">Free, for Windows 10 and 11. Join our Discord to hear when it's there.</p>

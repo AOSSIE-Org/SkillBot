@@ -9,11 +9,21 @@
 [![Microsoft Store: coming soon](https://img.shields.io/badge/Microsoft_Store-coming_soon-5b2c83?style=for-the-badge)](#three-steps-to-set-it-up)
 
 [![Windows 10 and 11](https://img.shields.io/badge/Windows-10_and_11-0078d4)](#three-steps-to-set-it-up)
-[![Tests](https://img.shields.io/github/actions/workflow/status/AOSSIE-Org/SkillBot/windows-app.yml?branch=main&label=tests)](https://github.com/AOSSIE-Org/SkillBot/actions/workflows/windows-app.yml)
+[![Price: free](https://img.shields.io/badge/price-free-2e8b57)](#good-to-know)
+[![AI: on your computer or OpenRouter](https://img.shields.io/badge/AI-on_your_computer_or_OpenRouter-5b2c83)](#choose-your-ai)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-2f5fd0)](LICENSE)
 [![Discord](https://img.shields.io/discord/1022871757289422898?label=Discord&logo=discord&logoColor=white&color=5865f2)](https://discord.gg/hjUhu33uAn)
 
-[What you get](#what-you-get) · [Set it up](#three-steps-to-set-it-up) · [Choose an AI](#choose-your-ai) · [Privacy](#privacy) · [Questions](#good-to-know)
+[![Tests](https://img.shields.io/github/actions/workflow/status/AOSSIE-Org/SkillBot/windows-app.yml?branch=main&label=tests)](https://github.com/AOSSIE-Org/SkillBot/actions/workflows/windows-app.yml)
+[![Code scan by CodeQL](https://img.shields.io/github/actions/workflow/status/AOSSIE-Org/SkillBot/codeql.yml?branch=main&label=code%20scan)](https://github.com/AOSSIE-Org/SkillBot/actions/workflows/codeql.yml)
+[![Secret scan by Gitleaks](https://img.shields.io/github/actions/workflow/status/AOSSIE-Org/SkillBot/gitleaks-scanning.yml?branch=main&label=secret%20scan)](https://github.com/AOSSIE-Org/SkillBot/actions/workflows/gitleaks-scanning.yml)
+[![Dependency scan by OSV-Scanner](https://img.shields.io/github/actions/workflow/status/AOSSIE-Org/SkillBot/osv-scanner-scheduled.yml?branch=main&label=dependency%20scan)](https://github.com/AOSSIE-Org/SkillBot/actions/workflows/osv-scanner-scheduled.yml)
+
+[![Contributors](https://img.shields.io/github/contributors/AOSSIE-Org/SkillBot?color=2f5fd0)](https://github.com/AOSSIE-Org/SkillBot/graphs/contributors)
+[![Last commit](https://img.shields.io/github/last-commit/AOSSIE-Org/SkillBot/main?color=2f5fd0)](https://github.com/AOSSIE-Org/SkillBot/commits/main)
+[![Pull requests: welcome](https://img.shields.io/badge/pull_requests-welcome-2f5fd0)](CONTRIBUTING.md)
+
+[What you get](#what-you-get) · [Set it up](#three-steps-to-set-it-up) · [Choose an AI](#choose-your-ai) · [Privacy](#privacy) · [Security](#security) · [Questions](#good-to-know)
 
 </div>
 
@@ -25,10 +35,10 @@ docs, with links to where it was found.
 <div align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="public/ask-dark.png">
-  <img src="public/ask-light.png" alt="In a Discord channel, a new contributor asks how to set up OrgExplorer. SkillBot answers with five steps and links to the README and CONTRIBUTING files." width="760">
+  <img src="public/ask-light.png" alt="In a Discord channel, a new contributor asks how to set up a project. SkillBot answers with five steps and links to the README and CONTRIBUTING files." width="760">
 </picture>
 <br>
-<sub>An answer SkillBot wrote from OrgExplorer's docs, with the free AI on a laptop.</sub>
+<sub>A real answer from SkillBot, written with the free AI on a laptop.</sub>
 </div>
 
 ## What you get
@@ -87,6 +97,12 @@ You can switch at any time.
 Questions and answers pass through SkillBot's service on their way and are deleted from it once answered. Your
 data is never sold. [PRIVACY.md](PRIVACY.md) explains exactly what is read, where it goes and what is kept.
 
+## Security
+
+SkillBot's code is open, so anyone can check what it does. Each time it is updated, it is scanned for security problems,
+for leaked passwords and keys, and for dependencies with known vulnerabilities. The scan for leaked passwords and keys
+also runs every day, and the others every week.
+
 ## Good to know
 
 <details>
@@ -101,8 +117,9 @@ them for what you use.
 <summary><b>Which docs does it read?</b></summary>
 <br>
 
-The public docs of the GitHub projects you select, such as the README and the contributing guide. You can change the
-selection whenever you like.
+The public docs of the GitHub projects you select, when they have them: `README.md`, `CONTRIBUTING.md`, `SETUP.md` and
+`FAQ.md`, plus `README.md`, `setup.md` and `installation.md` in the `docs` folder. You can change the selection whenever
+you like.
 </details>
 
 <details>

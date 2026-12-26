@@ -885,6 +885,19 @@ class DocsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(answer.count("```"), 2)
         self.assertEqual(await write_answer(Long(), "q", []), NOT_FOUND)
 
+    async def test_answer_closes_code_fence_before_sources(self):
+        class Short:
+            async def chat(self, *_):
+                return "Here is an example:\n```python\nprint('hello')"
+
+        part = Part("R", "README.md", "text", "https://github.com/o/R/blob/main/README.md")
+        answer = await write_answer(Short(), "q", [part])
+        footer_position = answer.index("-# From:")
+
+        self.assertEqual(answer.count("```"), 2)
+        self.assertLessEqual(len(answer), 1500)
+        self.assertLess(answer.rfind("\n```"), footer_position)
+
 
 if __name__ == "__main__":
     unittest.main()

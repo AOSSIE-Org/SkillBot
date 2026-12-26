@@ -156,6 +156,15 @@ It stops answering at once, and the running relay disconnects it within seconds.
 computer can only come back if someone who manages a Discord server connects it again. To keep it out of one
 server, the server's admins can also remove SkillBot there.
 
+## Website
+
+The website is the folder `site/`: plain HTML, CSS and JavaScript, with nothing to build. To see it, run
+`python -m http.server -d site` and open <http://localhost:8000>. A change on `main` is published by
+`.github/workflows/site.yml`. That needs **Settings > Pages > Source: GitHub Actions**, which an admin chooses once.
+
+Once SkillBot can be installed from the Microsoft Store, set `IN_STORE` to `true` at the top of `site/page.js`. The button
+then leads there.
+
 ## Tests
 
 ```sh

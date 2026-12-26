@@ -39,10 +39,15 @@ async def write_answer(ai, question: str, parts: list[Part]) -> str:
     sources = list(dict.fromkeys(f"[{p.repo} {p.file}](<{p.url}>)" for p in parts))[:2]
     footer = "\n-# From: " + " · ".join(sources)
     room = 1500 - len(footer)
-    if len(answer) > room:
+
+    # Leave room for both the ellipsis and a closing fence when truncating.
+    has_unclosed_fence = answer.count("```") % 2 == 1
+    if len(answer) > room or (has_unclosed_fence and len(answer) + 4 > room):
         answer = answer[:room - 5].rstrip() + "…"
-        if answer.count("```") % 2:
-            answer += "\n```"
+
+    # Close code blocks before adding the source footer, including short answers.
+    if answer.count("```") % 2:
+        answer += "\n```"
     return answer + footer
 
 

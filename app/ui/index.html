@@ -124,14 +124,15 @@
 </main>
 <script>
 const $ = id => document.getElementById(id)
-let state = null, found = null, editing = null, shownChannels = '', shownModels = ''
+let state = null, found = null, editing = null, shownChannels = '', shownModels = '', actionError = ''
 
 async function press(button, method, ...values) {
+  actionError = ''
   $('error').textContent = ''
   button.disabled = true
   try {
     const result = await pywebview.api[method](...values)
-    if (result.error) $('error').textContent = result.error
+    if (result.error) { actionError = result.error; $('error').textContent = actionError }
     return result.error ? null : result
   } finally { button.disabled = false; refresh() }
 }
@@ -205,8 +206,8 @@ function render() {
     $('autoRow').hidden = state.autostart === null
     $('auto').textContent = state.autostart ? 'Yes' : 'No'
     $('autoButton').textContent = state.autostart ? 'Turn off' : 'Turn on'
-    $('error').textContent = state.problem || ''
   }
+  $('error').textContent = actionError || (step === 'done' ? state.problem || '' : '')
 }
 const gb = bytes => (bytes / 1e9).toFixed(1)
 
@@ -265,7 +266,7 @@ $('aiButton').onclick = async e => {
   const missing = state.ollama.status === 'missing'
   if (await press(e.target, 'use_ollama') && !missing) { editing = null; refresh() }
 }
-for (const box of document.querySelectorAll('[name=ai]')) box.onchange = () => { $('error').textContent = ''; render() }
+for (const box of document.querySelectorAll('[name=ai]')) box.onchange = () => { actionError = ''; render() }
 $('orConnect').onclick = e => press(e.target, 'connect_openrouter')
 $('orUse').onclick = async e => {
   e.target.dataset.busy = 1
@@ -276,13 +277,13 @@ $('orUse').onclick = async e => {
 $('autoButton').onclick = e => press(e.target, 'set_autostart', !state.autostart)
 $('report').onclick = e => press(e.target, 'report_answer')
 $('orDisconnect').onclick = e => press(e.target, 'disconnect_openrouter')
-$('aiCancel').onclick = () => { editing = null; $('error').textContent = ''; render() }
+$('aiCancel').onclick = () => { editing = null; actionError = ''; render() }
 $('changeAi').onclick = () => {
-  editing = 'ai'; $('error').textContent = ''
+  editing = 'ai'; actionError = ''
   for (const b of document.querySelectorAll('[name=ai]')) b.checked = b.value === state.ai
   render()
 }
-$('change').onclick = () => { editing = 'github'; $('address').value = 'github.com/' + state.owner; render() }
+$('change').onclick = () => { editing = 'github'; actionError = ''; $('address').value = 'github.com/' + state.owner; render() }
 
 async function refresh() { state = await pywebview.api.state(); render() }
 window.addEventListener('pywebviewready', () => { refresh(); setInterval(refresh, 1000) })

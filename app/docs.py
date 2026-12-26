@@ -145,6 +145,10 @@ def split(markdown: str) -> list[str]:
             parts.append(current)
             current = ""
 
+        if len(current) + len(line) > CHUNK_CHARS and current:
+            parts.append(current)
+            current = ""
+
         while line:
             available = CHUNK_CHARS - len(current)
 

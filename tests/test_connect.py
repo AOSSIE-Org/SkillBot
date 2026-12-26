@@ -869,6 +869,27 @@ class DocsTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(len(parts), 1)
         self.assertEqual(reconstructed, content)
 
+    def test_split_preserves_searchable_words_at_chunk_boundaries(self):
+        content = ("alpha " * 199) + "beta\ninstallation"
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "Org" / "Demo" / "README.md"
+            path.parent.mkdir(parents=True)
+            path.write_text(content, encoding="utf-8")
+
+            docs = Docs(
+                Path(folder),
+                "Org",
+                [{"name": "Demo", "branch": "main"}],
+            )
+
+            results = docs.find("installation")
+
+            self.assertTrue(results)
+            self.assertTrue(
+                any("installation" in part.text for part in results)
+            )
+
     def test_named_repository_wins(self):
         with tempfile.TemporaryDirectory() as folder:
             repos = []

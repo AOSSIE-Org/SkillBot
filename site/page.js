@@ -98,11 +98,67 @@ $('power').onclick = async () => {
   }
 }
 
-// --- where a question goes -------------------------------------------------------------------
-const choices = document.querySelectorAll('.switch button')
-for (const choice of choices) choice.onclick = () => {
-  $('route').dataset.ai = choice.dataset.ai
-  for (const other of choices) other.setAttribute('aria-pressed', other === choice)
+// --- one evening, played twice: first without SkillBot, then with it ----------------------------------
+let night = 0
+async function evening(version) {
+  const mine = ++night, scene = $('evening'), code = scene.querySelectorAll('pre span'), pings = scene.querySelectorAll('li')
+  const show = (thing, on) => thing.classList.toggle('on', on)
+  const done = version === 'a' ? 1 : code.length   // without SkillBot, only the first line gets written
+  scene.dataset.show = version
+  if (calm) { $('clock').textContent = '22:00'; return code.forEach((line, n) => show(line, n < done)) }
+  for (const thing of scene.querySelectorAll('.on')) show(thing, false)
+  for (let minute = 0; minute <= 60; minute++) {
+    $('clock').textContent = minute < 60 ? `21:${String(minute).padStart(2, '0')}` : '22:00'
+    code.forEach((line, n) => show(line, n < done && minute >= 2 + n * 9))
+    pings.forEach((ping, n) => show(ping, minute >= 8 + n * 18))
+    await wait(70)
+    if (mine !== night) return
+  }
+  for (const tally of scene.querySelectorAll('.tally')) show(tally, true)
+  await wait(2600)
+  return mine === night
+}
+
+// --- the switches: an evening and a bill, each in two versions ------------------------------------------
+for (const group of document.querySelectorAll('.switch')) {
+  for (const choice of group.children) choice.onclick = () => {
+    for (const other of group.children) other.setAttribute('aria-pressed', other === choice)
+    if (group.dataset.for === 'evening') evening(choice.value)
+    else $(group.dataset.for).dataset.show = choice.value
+  }
+}
+
+// --- things that start when they come into view -----------------------------------------------------------
+const seen = (thing, enter, leave) => new IntersectionObserver(([now]) => now.isIntersecting ? enter() : leave?.(), { threshold: .45 }).observe(thing)
+if (!calm) {
+  const press = version => document.querySelector(`[data-for=evening] [value=${version}]`)
+  let told = false
+  seen($('evening'), async () => {
+    if (told) return
+    told = true
+    if (night) return   // they already chose one
+    press('a').setAttribute('aria-pressed', true); press('b').setAttribute('aria-pressed', false)
+    if (await evening('a')) press('b').click()
+  })
+}
+
+const film = $('film'), parts = [...document.querySelectorAll('#parts button')]
+if (matchMedia('(max-width: 760px)').matches) film.poster = 'img/setup-tall.webp'
+$('soon').hidden = IN_STORE
+let stopped = calm, ours = false   // stopped: they paused it, so it doesn't start by itself again
+if (!calm) seen(film, () => { if (!stopped) film.play().catch(() => {}) }, () => { if (!film.paused) { ours = true; film.pause() } })
+film.onpause = () => { if (!ours && !film.seeking) stopped = true; ours = false }
+film.onplay = () => { stopped = false }
+film.ontimeupdate = film.onseeking = () => {
+  const now = parts.findLast(part => film.currentTime >= part.dataset.from - .05)
+  for (const part of parts) part === now ? part.setAttribute('aria-current', 'true') : part.removeAttribute('aria-current')
+}
+for (const part of parts) {
+  part.onclick = async () => {
+    await film.play().catch(() => {})   // it has to be loaded before it can jump
+    film.currentTime = part.dataset.from
+  }
+  part.disabled = false   // without JavaScript they are only words
 }
 
 // --- how many people are on Discord right now ------------------------------------------------

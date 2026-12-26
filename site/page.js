@@ -98,11 +98,13 @@ $('power').onclick = async () => {
   }
 }
 
-// --- where a question goes -------------------------------------------------------------------
-const choices = document.querySelectorAll('.switch button')
-for (const choice of choices) choice.onclick = () => {
-  $('route').dataset.ai = choice.dataset.ai
-  for (const other of choices) other.setAttribute('aria-pressed', other === choice)
+// --- the switches: a week and a bill, each in two versions ------------------------------------
+for (const group of document.querySelectorAll('.switch')) {
+  const choices = group.querySelectorAll('button')
+  for (const choice of choices) choice.onclick = () => {
+    $(group.dataset.for).dataset.show = choice.value
+    for (const other of choices) other.setAttribute('aria-pressed', other === choice)
+  }
 }
 
 // --- how many people are on Discord right now ------------------------------------------------

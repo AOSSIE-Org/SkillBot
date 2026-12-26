@@ -24,7 +24,7 @@ button { font: inherit; color: inherit; cursor: pointer }
 
 h1, h2, .card h3, .ticker, .giant, .brand { font-family: Archivo, "Arial Black", sans-serif; font-stretch: 125%; font-weight: 900 }
 h1, h2, .card h3 { text-transform: uppercase; letter-spacing: -.015em; line-height: .96; text-wrap: balance }
-h1 { font-size: clamp(38px, 4.9vw, 72px) }
+h1 { font-size: clamp(38px, 4.9vw, 72px) } h1 span { display: block; text-wrap: balance } h1 span + span { color: #ffb06b }
 h2 { font-size: clamp(32px, 4.4vw, 62px) }
 .card h2, .card h3 { font-size: clamp(27px, 2.7vw, 38px); line-height: 1 }
 kbd, code, pre { font-family: "Cascadia Code", Consolas, ui-monospace, monospace }
@@ -78,10 +78,11 @@ blockquote { border-left: 4px solid #6d5a8c; padding-left: 12px; margin: 6px 0 1
 .ticker div { display: inline-flex; align-items: center; gap: 36px; padding-right: 36px; animation: run 42s linear infinite } .ticker i { width: 14px; height: 14px; border-radius: 50%; background: var(--ink) }
 
 /* cards */
-.features, .setup, .ai, .community { max-width: 1400px; margin: 0 auto; padding-inline: var(--gutter) }
-.features { padding-top: clamp(80px, 9vw, 140px); display: grid; grid-template-columns: 1fr 1fr; gap: clamp(20px, 2.4vw, 36px) }
+.why, .cost, .features, .setup, .community { max-width: 1400px; margin: 0 auto; padding-inline: var(--gutter) }
+.features { padding-top: clamp(100px, 11vw, 180px); display: grid; grid-template-columns: 1fr 1fr; gap: clamp(20px, 2.4vw, 36px) }
 .card { background: linear-gradient(140deg, #ffffff2e, #ffffff12); border-radius: var(--round); padding: clamp(14px, 1.8vw, 26px); display: grid; align-content: start }
 .card .words { padding: clamp(24px, 3vw, 44px) } .card .words p { margin-top: 16px; font-size: clamp(17px, 1.35vw, 19px); max-width: 34em }
+.features header { grid-column: 1 / -1; text-align: center; margin-bottom: clamp(16px, 2vw, 32px) }
 .wide { grid-column: 1 / -1; grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr); align-items: center } .wide h3 { font-size: clamp(26px, 2.5vw, 35px) }
 .art { position: relative; border-radius: calc(var(--round) - 14px); min-height: 400px; overflow: hidden; isolation: isolate }
 .orange { background: radial-gradient(circle at 70% 110%, #ffc27a, transparent 60%), linear-gradient(160deg, #c2410c, var(--orange)) }
@@ -111,15 +112,32 @@ blockquote { border-left: 4px solid #6d5a8c; padding-left: 12px; margin: 6px 0 1
 .setup li::before { content: counter(s); position: absolute; z-index: 1; left: -14px; top: -22px; width: 62px; height: 62px; border-radius: 20px; display: grid; place-content: center; background: var(--orange); color: var(--ink); font: 900 30px/1 Archivo, sans-serif; font-stretch: 125%; box-shadow: 0 12px 24px #0006 }
 .setup h3 { font-size: 23px; font-weight: 700; margin: 30px 0 6px }
 
-/* AI */
-.ai { padding-top: clamp(90px, 10vw, 160px) }
+/* two versions of one picture: a switch shows .only-a or .only-b */
 .switch { display: inline-flex; gap: 4px; margin-top: 28px; padding: 5px; border-radius: 18px; background: #12061f8c } .switch button { border: 0; background: none; border-radius: 14px; padding: 13px 20px; font-weight: 600; font-size: 17px } .switch button[aria-pressed=true] { background: #fff; color: var(--ink) }
-.route { padding: clamp(26px, 3.4vw, 48px); display: grid; align-content: center; gap: 18px; min-height: 520px }
-.route h3 { font: 600 17px/1.4 Figtree, sans-serif; text-transform: none; letter-spacing: 0; color: #e6d8fa }
-.route ol { display: grid; gap: 12px } .route li { background: #1d1430d9; border-radius: 18px; padding: 15px 20px; position: relative } .route li b { display: block; font-size: 19px } .route li span { color: #cdbde2; font-size: 16px }
-.route li + li::before { content: ""; position: absolute; left: 34px; top: -12px; width: 4px; height: 12px; background: var(--orange) }
-.route li:not([hidden]) { animation: rise .4s both } .route[data-ai=own] .router, .route[data-ai=router] .own { display: none }
-.route li.own:last-of-type, .route li.own, .route li.router:nth-of-type(5) { box-shadow: inset 0 0 0 2px var(--orange) }
+[data-show=a] .only-b, [data-show=b] .only-a { display: none } [data-show] :is(.only-a, .only-b) { animation: rise .4s both }
+
+/* a week of questions */
+.why { padding-top: clamp(80px, 9vw, 140px) }
+.week { padding: clamp(22px, 2.6vw, 38px); display: grid; align-content: center; gap: 16px; min-height: 560px }
+.week h3, .receipt h3 { font: 600 17px/1.4 Figtree, sans-serif; text-transform: none; letter-spacing: 0 } .week h3 { color: #cdbde2 }
+.week ol { display: grid; gap: 14px } .week li { display: grid; gap: 6px; justify-items: start; font-size: 16.5px; line-height: 1.4 } .week li > span { color: #b8abcc; font-size: 14.5px }
+.week li p { background: #ffffff1f; border-radius: 16px 16px 16px 5px; padding: 10px 16px; max-width: 88% } .week li .you, .week li .bot { justify-self: end; border-radius: 16px 16px 5px 16px }
+.week .you { background: var(--orange); color: var(--ink) } .week .bot { background: #7a3fb0 } .week li p b, .week kbd { margin-right: 4px } .week kbd { font-size: 14.5px; font-weight: 700; padding: 2px 7px; border-radius: 6px; background: #7a3fb0 } .week i, .week em { font-style: normal } .week i { color: #e6d8fa; white-space: nowrap }
+.tally { display: flex; align-items: center; gap: 14px; margin-top: 6px; font-weight: 600; font-size: 18px } .tally b { font: 900 46px/1 Archivo, sans-serif; font-stretch: 125%; color: #ffb06b } .tally.only-b b { color: #8ff0b8 }
+
+/* the bill */
+.cost { padding-top: clamp(20px, 2.4vw, 36px) } .flip { grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr) }
+.bill { display: grid; place-items: center; min-height: 560px; padding: 36px 24px }
+.receipt { width: min(400px, 78%); translate: -12% -4%; rotate: -2.5deg; background: var(--paper); color: var(--ink); padding: 30px 32px 44px; border-radius: 14px 14px 0 0; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 14px), 93.75% 100%, 87.5% calc(100% - 14px), 81.25% 100%, 75% calc(100% - 14px), 68.75% 100%, 62.5% calc(100% - 14px), 56.25% 100%, 50% calc(100% - 14px), 43.75% 100%, 37.5% calc(100% - 14px), 31.25% 100%, 25% calc(100% - 14px), 18.75% 100%, 12.5% calc(100% - 14px), 6.25% 100%, 0 calc(100% - 14px)) }
+.receipt dl { margin: 14px 0 18px } .receipt dl div { display: flex; justify-content: space-between; gap: 16px; padding: 11px 0; border-top: 2px dashed #1b0b2e2e } .receipt dt, .receipt dd { margin: 0 } .receipt dd { font-weight: 700; white-space: nowrap }
+.receipt .total { align-items: baseline; border-top: 3px solid var(--ink); font-weight: 700 } .receipt .total dd { font: 900 52px/1 Archivo, sans-serif; font-stretch: 125%; color: var(--brand) } .receipt p { font-size: 15.5px; line-height: 1.45; color: #4d3a66 }
+.bill > img { position: absolute; width: 27%; right: 2%; bottom: 3%; filter: drop-shadow(0 20px 24px #12061f99); animation: bob 7s ease-in-out infinite }
+
+/* saying it doesn't know */
+.honest { display: grid; align-content: start; padding: clamp(26px, 3.2vw, 46px) } .honest > div { display: grid; gap: 14px; justify-items: start; position: relative; z-index: 1 }
+.honest div p { background: #1d1430; border-radius: 16px; padding: 15px 20px; font-size: clamp(16px, 1.35vw, 19px); line-height: 1.4; box-shadow: 0 16px 34px #12061f66 } .honest div p:first-child b { background: #7a3fb0; border-radius: 6px; padding: 1px 8px; margin-right: 6px }
+.honest div p + p { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 14px; max-width: 30em } .honest div img { border-radius: 12px }
+.honest > img { position: absolute; width: 27%; right: 5%; bottom: -2%; filter: drop-shadow(0 20px 24px #12061f99); animation: bob 7s ease-in-out infinite }
 
 /* community */
 .community { padding-top: clamp(20px, 2.4vw, 36px); display: grid; grid-template-columns: 1fr 1fr; gap: clamp(20px, 2.4vw, 36px) }
@@ -145,15 +163,16 @@ footer { background: var(--night); padding: 64px var(--gutter) 36px; overflow: h
 @media (max-width: 1080px) {
   .hero { grid-template-columns: 1fr; padding-top: 120px; gap: 76px } .hero .words { max-width: 680px } .stage { max-width: 680px }
   .float.mascot { right: -2% } .float.b { left: -3% } .float.a { right: -4% }
-  .wide { grid-template-columns: 1fr } .top nav { display: none } .pill { margin-left: auto }
+  .wide { grid-template-columns: 1fr } .flip .words { order: -1 } .top nav { display: none } .pill { margin-left: auto }
 }
 @media (max-width: 760px) {
   body { font-size: 17px } .features, .community, .setup ol { grid-template-columns: 1fr }
   .top { padding-block: 20px } .hero { padding-top: 108px; min-height: 0; padding-bottom: 60px } .hero .button { width: 100% }
   .chat { transform: none; font-size: 14.5px } .log { height: 500px; padding: 16px } .asked { padding-left: 46px } .reply { grid-template-columns: 34px minmax(0, 1fr); gap: 12px } .box { margin: 0 14px 14px }
   .float.mascot { width: 36%; bottom: auto; top: -96px; right: 0 } .float.a { display: none } .float.b { width: 17%; top: -58px; left: 0 } .hero { gap: 112px }
-  .art { min-height: 340px } .sources { min-height: 360px } .sources p { bottom: 22px; padding: 11px 16px } .route { min-height: 0 }
+  .art { min-height: 340px } .sources { min-height: 360px } .sources p { bottom: 22px; padding: 11px 16px } .week, .bill { min-height: 0 } .week li p { max-width: 94% } .bill { padding-bottom: 130px } .receipt { translate: 0; width: 94%; padding-inline: 24px } .bill > img { width: 36% } .honest { min-height: 430px } .honest > img { width: 42% }
   .queue { min-height: 430px } .queue > img { width: 62%; bottom: 17% } .queue ul { width: 66%; top: 6% } .queue li { padding: 8px 13px; font-size: 14.5px }
   .setup ol { gap: 64px; max-width: 420px; margin-inline: auto } .setup li:nth-child(2) { translate: none } .setup li::before { left: -6px } .switch { display: flex } .switch button { flex: 1; padding-inline: 8px }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } *, *::before, *::after { animation: none !important; transition: none !important } }
+@media (scripting: none) { .switch, #power { display: none } }

@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SkillBot: your projects' docs, answering questions on Discord</title>
-<meta name="description" content="New contributors type /ask in your Discord server and get an answer from your GitHub projects' own docs, with links to where it was found. Free and open source.">
+<title>SkillBot: free help for open-source maintainers on Discord</title>
+<meta name="description" content="Your project grew. Your free time didn't. People type /ask in your Discord server, and SkillBot answers from the docs you already wrote. Free and open source.">
 <link rel="canonical" href="https://aossie-org.github.io/SkillBot/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="SkillBot">
-<meta property="og:title" content="SkillBot: your docs, answering questions on Discord">
-<meta property="og:description" content="Contributors type /ask. SkillBot answers from your GitHub projects' own docs, with links. Free and open source.">
+<meta property="og:title" content="SkillBot: free help for open-source maintainers">
+<meta property="og:description" content="People type /ask in your Discord server. SkillBot answers from the docs you already wrote, so you don't have to. There's no server to rent.">
 <meta property="og:url" content="https://aossie-org.github.io/SkillBot/">
-<meta property="og:image" content="https://aossie-org.github.io/SkillBot/img/share.png">
+<meta property="og:image" content="https://aossie-org.github.io/SkillBot/img/share.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="SkillBot, a smiling speech bubble, next to the words: Stop answering the same question.">
+<meta property="og:image:alt" content="SkillBot, a smiling speech bubble, next to the words: Your project grew. Your free time didn't.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#12061f">
 <link rel="icon" href="img/icon.png">
@@ -28,10 +28,10 @@
 <header class="top">
   <a class="brand" href="#main"><img src="img/logo.webp" alt="" width="40" height="40">SkillBot</a>
   <nav aria-label="Page">
+    <a href="#why">Why</a>
+    <a href="#cost">Cost</a>
     <a href="#features">Features</a>
     <a href="#setup">Setup</a>
-    <a href="#ai">AI</a>
-    <a href="#community">Community</a>
     <a href="https://github.com/AOSSIE-Org/SkillBot">GitHub</a>
   </nav>
   <a class="pill" href="#get">Get SkillBot</a>
@@ -41,11 +41,11 @@
 
 <section class="hero">
   <div class="words">
-    <h1>Stop answering the same question</h1>
-    <p>New contributors type <kbd>/ask</kbd> in your Discord server. SkillBot answers from your GitHub projects' own docs, and links to where it found the answer.</p>
+    <h1><span>Your project grew.</span> <span>Your free time didn't.</span></h1>
+    <p>SkillBot is free help for open-source maintainers. People type <kbd>/ask</kbd> in your Discord server, and it answers from the README and docs you already wrote.</p>
     <div class="get" data-get>
       <a class="button light" href="https://discord.gg/hjUhu33uAn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span>Coming to the Microsoft Store</span></a>
-      <p class="note">For Windows 10 and 11. Join our Discord to hear when it's there.</p>
+      <p class="note">Free, for Windows 10 and 11. Join our Discord to hear when it's there.</p>
     </div>
   </div>
 
@@ -92,13 +92,79 @@ cd OrgExplorer</pre></li>
   <span>How do I set this up?</span><i></i><span>Where do I start?</span><i></i><span>How do I run the tests?</span><i></i><span>What is it built with?</span><i></i>
 </div></div>
 
+<section class="why" id="why">
+  <div class="card wide">
+    <div class="words">
+      <h2>You already answered this one</h2>
+      <p>New contributors all need the same things first: how to set it up, where to start, how to run the tests. It's in your docs. They ask anyway, and you stop coding to type it out again.</p>
+      <p>You do this for free, and there's no support team to hand it to. Now there's SkillBot.</p>
+      <div class="switch" data-for="week" role="group" aria-label="The same week, without or with SkillBot">
+        <button type="button" value="a" aria-pressed="true">Without SkillBot</button>
+        <button type="button" value="b" aria-pressed="false">With SkillBot</button>
+      </div>
+    </div>
+    <div class="art night week" id="week" data-show="a" aria-live="polite">
+      <h3>An example week</h3>
+      <ol>
+        <li><span>Monday</span>
+          <p><kbd class="only-b">/ask</kbd> How do I set this up?</p>
+          <p class="only-a you"><b>You</b> Hi! It's in the README. First clone the repo, then…</p>
+          <p class="only-b bot"><b>SkillBot</b> Follow these steps… <i>From: README.md</i></p></li>
+        <li><span>Wednesday</span>
+          <p><kbd class="only-b">/ask</kbd> How to run this project locally?</p>
+          <p class="only-a you"><b>You</b> Same steps as I sent on Monday, scroll up a bit</p>
+          <p class="only-b bot"><b>SkillBot</b> Follow these steps… <i>From: README.md</i></p></li>
+        <li><span>Saturday, 23:40</span>
+          <p><kbd class="only-b">/ask</kbd> hey, how do I set it up?</p>
+          <p class="only-a you"><b>You</b> <em>typing…</em></p>
+          <p class="only-b bot"><b>SkillBot</b> Follow these steps… <i>From: README.md</i></p></li>
+      </ol>
+      <p class="tally only-a"><b>3</b> times you stopped to answer</p>
+      <p class="tally only-b"><b>0</b> times you stopped to answer</p>
+    </div>
+  </div>
+</section>
+
+<section class="cost" id="cost">
+  <div class="card wide flip">
+    <div class="art violet bill" id="bill" data-show="a" aria-live="polite">
+      <div class="receipt">
+        <h3>Your bill</h3>
+        <dl>
+          <div><dt>SkillBot</dt><dd>$0</dd></div>
+          <div><dt>Server to rent</dt><dd>None</dd></div>
+          <div class="only-a"><dt>AI on your computer</dt><dd>$0</dd></div>
+          <div class="only-b"><dt>Gemini, GPT or Claude</dt><dd>What you use</dd></div>
+          <div class="total only-a"><dt>Every month</dt><dd>$0</dd></div>
+          <div class="total only-b"><dt>You pay us</dt><dd>$0</dd></div>
+        </dl>
+        <p class="only-a">The free AI is Llama 3.2, one download of about 2 GB.</p>
+        <p class="only-b">You pay OpenRouter, the service that runs the AI. There's nothing to download.</p>
+      </div>
+      <img src="img/mascot-happy.webp" alt="" width="640" height="652" loading="lazy">
+    </div>
+    <div class="words">
+      <h2>Your project has no budget. That's fine</h2>
+      <p>There's no paid plan, no trial and no card to enter. SkillBot and its free AI run on the computer you already have, so there's no server to pay for either.</p>
+      <p>Would you rather use Gemini, GPT or Claude? Connect them through OpenRouter, and switch back at any time.</p>
+      <div class="switch" data-for="bill" role="group" aria-label="Which AI you use">
+        <button type="button" value="a" aria-pressed="true">Free AI</button>
+        <button type="button" value="b" aria-pressed="false">OpenRouter</button>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section class="features" id="features">
-  <h2 class="hide">Features</h2>
+  <header>
+    <h2>Not one more noisy bot</h2>
+    <p class="lead">It does one job: answering questions from your docs.</p>
+  </header>
 
   <article class="card wide">
     <div class="words">
-      <h3>Every answer shows its source</h3>
-      <p>Answers from your docs end with links to the files they came from. People can check them, and read on.</p>
+      <h3>It sends people to your docs</h3>
+      <p>Answers from your docs end with links to the files they came from. People can check the answer, and see where to look next time.</p>
     </div>
     <div class="art orange sources">
       <img src="img/page.webp" alt="" width="300" height="430" loading="lazy">
@@ -115,11 +181,11 @@ cd OrgExplorer</pre></li>
         <li class="seen"><b>/ask</b> Where do I start?</li>
         <li style="--w:46%"></li><li style="--w:73%"></li>
       </ul>
-      <img src="img/mascot-happy.webp" alt="" width="640" height="652" loading="lazy">
+      <img src="img/mascot-asleep.webp" alt="" width="658" height="583" loading="lazy">
     </div>
     <div class="words">
-      <h3>Your chat stays yours</h3>
-      <p>SkillBot sees what people type with <kbd>/ask</kbd>. It can't read any other message, because it never asks Discord for that.</p>
+      <h3>Quiet until someone asks</h3>
+      <p>SkillBot answers when someone types <kbd>/ask</kbd>. It can't read any other message, because it never asks Discord for that. Questions pass through our service, and are deleted from it once answered.</p>
     </div>
   </article>
 
@@ -135,68 +201,57 @@ cd OrgExplorer</pre></li>
       <button type="button" id="power" aria-pressed="true"><span></span><b>Computer on</b></button>
     </div>
     <div class="words">
-      <h3>Laptop off? Questions wait</h3>
+      <h3>Close the laptop. Questions wait</h3>
       <p>SkillBot starts with your computer. Questions asked while it is off are kept for up to a week, and answered when it is back.</p>
+    </div>
+  </article>
+
+  <article class="card wide flip">
+    <div class="art violet honest">
+      <div>
+        <p><b>/ask</b> How do I get an issue assigned to me?</p>
+        <p><img src="img/logo.webp" alt="" width="42" height="42" loading="lazy"><span><b>SkillBot</b><br>I couldn't find this in the project docs. A maintainer may be able to help.</span></p>
+      </div>
+      <img src="img/mascot.webp" alt="" width="560" height="588" loading="lazy">
+    </div>
+    <div class="words">
+      <h3>It's told not to guess</h3>
+      <p>When your docs don't have the answer, SkillBot is told to say so and point people to a maintainer. That leaves you the questions that need you.</p>
     </div>
   </article>
 </section>
 
 <section class="setup" id="setup">
-  <h2>Ready in three steps</h2>
-  <p class="lead">There are no tokens or API keys to copy.</p>
+  <h2>Three steps, then back to your code</h2>
+  <p class="lead">There's nothing to program, no server to set up, and no tokens or API keys to copy.</p>
   <ol>
     <li><img src="img/step-1.webp" alt="SkillBot's window with the button Add to Discord" width="760" height="988" loading="lazy"><h3>Add it to Discord</h3><p>Click one button and pick your server.</p></li>
-    <li><img src="img/step-2.webp" alt="A list of GitHub projects to select, and the Discord channel people can ask in" width="760" height="988" loading="lazy"><h3>Choose your projects</h3><p>Enter your GitHub organization and select what SkillBot should know about.</p></li>
-    <li><img src="img/step-3.webp" alt="A choice between an AI on this computer and OpenRouter" width="760" height="988" loading="lazy"><h3>Choose your AI</h3><p>Pick one, and people can start asking.</p></li>
+    <li><img src="img/step-2.webp" alt="A list of GitHub projects to select, and the Discord channel people can ask in" width="760" height="988" loading="lazy"><h3>Choose your projects</h3><p>Enter your GitHub organization or username, and select what people ask about.</p></li>
+    <li><img src="img/step-3.webp" alt="A choice between an AI on this computer and OpenRouter" width="760" height="988" loading="lazy"><h3>Choose your AI</h3><p>Take the free one, or connect another. Then people can start asking.</p></li>
   </ol>
-</section>
-
-<section class="ai" id="ai">
-  <div class="card wide">
-    <div class="words">
-      <h2>Your AI, your choice</h2>
-      <p>Run it free on your own computer, or use Gemini, GPT, Claude and others through OpenRouter. You can switch at any time.</p>
-      <div class="switch" role="group" aria-label="Where the AI runs">
-        <button type="button" data-ai="own" aria-pressed="true">Your computer</button>
-        <button type="button" data-ai="router" aria-pressed="false">OpenRouter</button>
-      </div>
-    </div>
-    <div class="art violet route" id="route" data-ai="own" aria-live="polite">
-      <h3>Where a question goes</h3>
-      <ol>
-        <li><b>Your Discord server</b><span>Someone types /ask.</span></li>
-        <li><b>SkillBot's service</b><span>Passes it on, and deletes it once it is answered.</span></li>
-        <li class="own"><b>Your computer</b><span>Llama 3.2 writes the answer. The question goes no further.</span></li>
-        <li class="router"><b>Your computer</b><span>Finds the parts of your docs that match.</span></li>
-        <li class="router"><b>OpenRouter</b><span>The AI you choose writes the answer.</span></li>
-      </ol>
-      <p class="own"><b>Free.</b> One download, about 2 GB.</p>
-      <p class="router"><b>You pay OpenRouter</b> for what you use. Nothing to download.</p>
-    </div>
-  </div>
 </section>
 
 <section class="community" id="community">
   <a class="card live" href="https://discord.gg/hjUhu33uAn">
     <span class="count"><i></i><span id="online">Open to everyone</span></span>
-    <h2>Come and say hello</h2>
-    <p>SkillBot is made by the AOSSIE community. Ask us anything, or tell us what it should do next.</p>
+    <h2>We had the same problem</h2>
+    <p>AOSSIE looks after about 60 open-source projects, with more than 9,000 people on Discord. We kept explaining the same setup steps, so we made SkillBot. Come and ask us anything.</p>
     <span class="button light">Join us on Discord</span>
   </a>
   <a class="card open" href="https://github.com/AOSSIE-Org/SkillBot">
     <img src="img/code.webp" alt="" width="360" height="235" loading="lazy">
-    <h2>Open, all the way down</h2>
-    <p>Every line of SkillBot is on GitHub. Each update is scanned for security problems, leaked keys and unsafe dependencies.</p>
+    <h2>Open source, like yours</h2>
+    <p>Read every line, change it, or help us build it. Each update is scanned for security problems, leaked keys and unsafe dependencies.</p>
     <span class="button dark">See the code</span>
   </a>
 </section>
 
 <section class="last" id="get">
   <img src="img/mascot-happy.webp" alt="" width="640" height="652" loading="lazy">
-  <h2>Your docs know the answer</h2>
+  <h2>Get back to your code</h2>
   <div class="get" data-get>
     <a class="button light" href="https://discord.gg/hjUhu33uAn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span>Coming to the Microsoft Store</span></a>
-    <p class="note">For Windows 10 and 11. Join our Discord to hear when it's there.</p>
+    <p class="note">Free, for Windows 10 and 11. Join our Discord to hear when it's there.</p>
   </div>
   <ul class="systems" aria-label="Where SkillBot runs">
     <li data-os="windows">Windows</li><li data-os="mac">Mac <span>coming soon</span></li><li data-os="linux">Linux <span>coming soon</span></li>

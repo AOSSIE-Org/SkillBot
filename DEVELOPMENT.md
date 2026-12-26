@@ -165,7 +165,8 @@ The website is the folder `site/`: plain HTML, CSS and JavaScript, with nothing 
 The setup video in `site/video/` shows the app's own window. When the window changes, the video needs a new recording.
 
 Once SkillBot can be installed from the Microsoft Store, set `IN_STORE` to `true` at the top of `site/page.js`. The button
-then leads there, and the line below the setup video that says it is coming goes away.
+then leads there, and the line below the setup video that says it is coming goes away. Visitors without JavaScript see the
+words in `site/index.html`, so change "Coming to the Microsoft Store" there too (two buttons and that line).
 
 ## Tests
 

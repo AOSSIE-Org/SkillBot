@@ -151,11 +151,14 @@ film.onpause = () => { if (!ours && !film.seeking) stopped = true; ours = false 
 film.onplay = () => { stopped = false }
 film.ontimeupdate = film.onseeking = () => {
   const now = parts.findLast(part => film.currentTime >= part.dataset.from - .05)
-  for (const part of parts) part.toggleAttribute('aria-current', part === now)
+  for (const part of parts) part === now ? part.setAttribute('aria-current', 'true') : part.removeAttribute('aria-current')
 }
-for (const part of parts) part.onclick = async () => {
-  await film.play().catch(() => {})   // it has to be loaded before it can jump
-  film.currentTime = part.dataset.from
+for (const part of parts) {
+  part.onclick = async () => {
+    await film.play().catch(() => {})   // it has to be loaded before it can jump
+    film.currentTime = part.dataset.from
+  }
+  part.disabled = false   // without JavaScript they are only words
 }
 
 // --- how many people are on Discord right now ------------------------------------------------

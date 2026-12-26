@@ -17,7 +17,7 @@ img { display: block; max-width: 100%; height: auto }
 a { color: inherit }
 p, h1, h2, h3, ul, ol, blockquote, pre { margin: 0 }
 ul, ol { padding: 0; list-style: none }
-button { font: inherit; color: inherit; cursor: pointer }
+button { font: inherit; color: inherit; cursor: pointer } button:disabled { cursor: default }
 :focus-visible { outline: 3px solid #ffb06b; outline-offset: 4px; border-radius: 8px }
 .hide, .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 .skip:focus { position: absolute; z-index: 9; left: 16px; top: 16px; padding: 12px 18px; background: #fff; color: var(--ink); border-radius: 12px }
@@ -109,7 +109,7 @@ blockquote { border-left: 4px solid #6d5a8c; padding-left: 12px; margin: 6px 0 1
 .setup { padding-top: clamp(100px, 11vw, 180px); text-align: center } .lead { margin-top: 18px; font-size: clamp(18px, 1.6vw, 22px) }
 .film { margin-top: clamp(32px, 4vw, 56px); border-radius: clamp(20px, 3vw, 44px); overflow: hidden; background: var(--night); box-shadow: 0 0 0 1px #ffffff2e, 0 44px 100px #0008 } .film video { display: block; width: 100%; height: auto; aspect-ratio: 8 / 5 }
 #parts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-top: 22px; text-align: left }
-#parts button { width: 100%; height: 100%; border: 0; border-radius: 20px; padding: 16px 18px; background: #ffffff14; text-align: left; line-height: 1.4; display: grid; align-content: start; gap: 4px; box-shadow: inset 0 4px 0 #ffffff24; transition: background .2s } #parts button:hover { background: #ffffff29 } #parts b { font-size: 18px } #parts span { font-size: 15.5px; color: #e6d8fa }
+#parts button { width: 100%; height: 100%; border: 0; border-radius: 20px; padding: 16px 18px; background: #ffffff14; text-align: left; line-height: 1.4; display: grid; align-content: start; gap: 4px; box-shadow: inset 0 4px 0 #ffffff24; transition: background .2s } #parts button:where(:enabled):hover { background: #ffffff29 } #parts b { font-size: 18px } #parts span { font-size: 15.5px; color: #e6d8fa }
 #parts button[aria-current] { background: #fff; color: var(--ink); box-shadow: inset 0 4px 0 var(--orange) } #parts [aria-current] span { color: #4d3a66 } .setup .note { margin-inline: auto; margin-top: 26px; max-width: 44em }
 
 /* two versions of one picture: a switch shows .only-a or .only-b */

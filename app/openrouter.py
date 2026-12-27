@@ -41,8 +41,16 @@ async def connect(session: aiohttp.ClientSession, open_browser, url: str = URL) 
         if not code or finished.done() or not secrets.compare_digest(request.query.get("state", ""), state):
             return page("OpenRouter was not connected", "Go back to SkillBot to try again.")
         try:
-            async with session.post(f"{url}/api/v1/auth/keys", json={
-                    "code": code, "code_verifier": verifier, "code_challenge_method": "S256"}) as response:
+            timeout = aiohttp.ClientTimeout(total=30)
+            async with session.post(
+                f"{url}/api/v1/auth/keys",
+                json={
+                    "code": code,
+                    "code_verifier": verifier,
+                    "code_challenge_method": "S256"
+                },
+                timeout=timeout
+            ) as response:
                 key = (await response.json())["key"] if response.status == 200 else None
         except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError):
             key = None

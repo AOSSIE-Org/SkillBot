@@ -4,7 +4,7 @@ Skill Bot is a local-first Discord assistant, and a template any organization ca
 watches a Discord channel, detects which repository (from `repo_metadata.py`) a contributor is
 asking about, loads only the docs from that repository that match the question, and answers via
 a local Ollama model. When no doc matches, it asks which project is meant or says the docs don't
-cover it, and writes a `gap_log.json` entry.
+cover it, and appends a `gap_log.jsonl` entry.
 
 ## Setup & Run
 
@@ -38,9 +38,13 @@ silently in the background instead of `python bot.py`.
 - `.clinerules` — system prompt for the "Open Source Clarification & Guardrail Assistant"
   fallback persona, used when a query can't be routed to a specific repo.
 - `repos/` — generated, not tracked by git. Never hand-edit; change `repo_metadata.py` instead.
-- `gap_log.json` — git-ignored, machine-generated log of queries the bot couldn't answer from
-  context. Treat as generated output (maintainers and Skill Updater read it); don't hand-edit
-  entries, and don't delete history when adding new ones.
+- `gap_log.jsonl` — git-ignored, append-only JSON Lines log of queries the bot couldn't answer
+  from context. Written via `asyncio.to_thread` in `bot.py` (`_log_gap`), so file I/O never blocks
+  the Discord event loop; concurrent writes use `gap_log_lock`, a thread lock and a sidecar lock
+  file (`gap_log.jsonl.lock`). Treat as generated output (maintainers and Skill Updater read it);
+  don't hand-edit entries, and don't delete history when adding new ones. An older `gap_log.json`
+  array is migrated once to `gap_log.jsonl` on startup (or the first gap) by
+  `migrate_legacy_gap_log()` and kept as `gap_log.json.migrated`.
 - `scripts/test_bot_routing.py`, `scripts/routing_smoke_check.py`,
   `scripts/test_link_and_issue_features.py`, `scripts/test_question_queue.py` — routing/behavior checks, run directly with
   `python scripts/<name>.py`.
@@ -73,7 +77,7 @@ whole org (300+ repos), so:
 Don't propose or build a Skill Bot capability from "this seems plausible" reasoning alone. Two
 checks, in order:
 
-1. **Evidence-grounded**: point to a concrete, logged example — a real `gap_log.json` entry, or
+1. **Evidence-grounded**: point to a concrete, logged example — a real `gap_log.jsonl` entry, or
    a documented historical incident a maintainer can name and confirm. Don't speculate about
    what a contributor "might" ask.
 2. **Real leverage, not just plausible**: a feature only clears the bar if it saves a maintainer

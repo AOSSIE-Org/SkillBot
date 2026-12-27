@@ -32,11 +32,13 @@ status, and it does not ask for the Server Members or Presence intents.
 
 ## What it stores
 
-- **Gap log (`gap_log.json`).** When the bot can't answer a question (for example, because the
+- **Gap log (`gap_log.jsonl`).** When the bot can't answer a question (for example, because the
   docs don't cover it, or the question waited too long), it saves the
-  question text, the time, a short reason code, and the Discord thread ID. It does not save your
-  user ID or username. Maintainers read this file to find out which docs are missing. It stays on
-  the operator's machine and is not committed to git.
+  question text, the time, a short reason code, and the Discord thread ID as one JSON line. It
+  does not save your user ID or username. Maintainers read this file to find out which docs are
+  missing. It stays on
+  the operator's machine and is not committed to git. Older `gap_log.json` data is converted to
+  this format on startup and kept as `gap_log.json.migrated` on the same machine.
 - **Question queue (`queue_state.json`).** So that a restart loses no question, the bot saves the
   Discord message ID and channel ID of each waiting question, and the message IDs of recent
   finished ones. While it opens a GitHub issue you asked for, it also saves the link to that

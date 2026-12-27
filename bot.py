@@ -2,12 +2,14 @@ import os
 import re
 import json
 import logging
+import threading
 import aiohttp
 import discord
 import httpx
 import asyncio
 import shutil
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from dotenv import load_dotenv
@@ -60,7 +62,7 @@ OLLAMA_URL = f"{OLLAMA_BASE_URL}/api/generate"
 # anywhere before this). Made explicit + tunable since it silently caps every request's
 # system+prompt+response budget — raising it costs VRAM/RAM this machine is already tight on.
 OLLAMA_NUM_CTX = int(os.getenv('OLLAMA_NUM_CTX', '4096'))
-GAP_LOG_PATH = Path("gap_log.json")
+GAP_LOG_PATH = Path("gap_log.jsonl")
 QUEUE_STATE_PATH = Path("queue_state.json")
 MAX_RETRIES = 3
 # How often a question goes through the queue when the model fails on it. Time spent waiting for
@@ -105,41 +107,154 @@ def clean_bot_mention(content: str) -> str:
     return content.strip()
 
 
-def _load_gap_log():
-    if GAP_LOG_PATH.exists():
+def _gap_log_line(entry: dict) -> str:
+    """Serialize one gap entry as a single JSON Lines record."""
+    return json.dumps(entry, ensure_ascii=False, default=str)
+
+
+gap_log_thread_lock = threading.Lock()
+
+
+@contextmanager
+def _gap_log_exclusive(path: Path):
+    """Serialize gap-log writes across threads and processes with a sidecar lock file.
+
+    O_APPEND alone is not enough on Windows when several handles write at once, so
+    writes take an exclusive byte lock on `gap_log.jsonl.lock` before appending.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = path.with_name(path.name + ".lock")
+    with gap_log_thread_lock:
+        with open(lock_path, "a+b") as lock_file:
+            if os.name == "nt":
+                import msvcrt
+                deadline = time.monotonic() + 10
+                while True:
+                    lock_file.seek(0)
+                    try:
+                        msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+                        break
+                    except OSError:
+                        if time.monotonic() >= deadline:
+                            raise
+                        time.sleep(0.005)
+            else:
+                import fcntl
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                if os.name == "nt":
+                    lock_file.seek(0)
+                    msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+
+def _append_gap_line(line: str, path: Path) -> None:
+    """Append one JSON Lines record (worker thread only)."""
+    with _gap_log_exclusive(path):
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+
+
+def _unused_backup_path(legacy: Path) -> Path:
+    """Pick a non-existing `.migrated` backup name for the legacy gap log."""
+    backup = legacy.with_name(legacy.name + ".migrated")
+    counter = 1
+    while backup.exists():
+        backup = legacy.with_name(f"{legacy.name}.migrated.{counter}")
+        counter += 1
+    return backup
+
+
+def _migrate_legacy_gap_log(path: Path | None = None) -> int:
+    """Convert a legacy `gap_log.json` array into append-only `gap_log.jsonl` entries.
+
+    Entries already present in the JSON Lines file are skipped, and the legacy file is
+    renamed to `gap_log.json.migrated` only after every entry has been appended, so a
+    failure never loses history. Returns the number of entries copied.
+    """
+    target = GAP_LOG_PATH if path is None else Path(path)
+    legacy = target.with_suffix(".json")
+    if legacy == target or not legacy.is_file():
+        return 0
+    try:
+        with open(legacy, "r", encoding="utf-8") as f:
+            entries = json.load(f)
+    except (OSError, json.JSONDecodeError) as e:
+        logger.warning("Could not read legacy gap log %s, leaving it untouched: %s", legacy, e)
+        return 0
+    if not isinstance(entries, list):
+        logger.warning("Legacy gap log %s is not a JSON array, leaving it untouched", legacy)
+        return 0
+
+    existing: set[str] = set()
+    if target.is_file():
         try:
-            with open(GAP_LOG_PATH, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except json.JSONDecodeError:
-            logger.warning("gap_log.json corrupted, starting fresh")
-    return []
+            with open(target, "r", encoding="utf-8") as f:
+                for raw in f:
+                    raw = raw.strip()
+                    if not raw:
+                        continue
+                    try:
+                        existing.add(json.dumps(json.loads(raw), ensure_ascii=False, default=str))
+                    except json.JSONDecodeError:
+                        existing.add(raw)
+        except OSError as e:
+            logger.warning("Could not read %s to check migrated entries: %s", target, e)
+            return 0
+
+    migrated = 0
+    try:
+        with _gap_log_exclusive(target):
+            with open(target, "a", encoding="utf-8") as f:
+                for entry in entries:
+                    if not isinstance(entry, dict):
+                        continue
+                    line = _gap_log_line(entry)
+                    if line in existing:
+                        continue
+                    f.write(line + "\n")
+                    existing.add(line)
+                    migrated += 1
+            backup = _unused_backup_path(legacy)
+            legacy.rename(backup)
+    except OSError as e:
+        logger.error("Could not finish migrating %s, leaving it in place: %s", legacy, e)
+        return 0
+    logger.info(
+        "Migrated %d gap entry/entries from %s to %s; legacy file kept as %s",
+        migrated, legacy, target, backup,
+    )
+    return migrated
 
 
-def _save_gap_log(entries):
-    GAP_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with open(GAP_LOG_PATH, "w", encoding="utf-8") as f:
-        json.dump(entries, f, indent=2, default=str)
+async def migrate_legacy_gap_log() -> int:
+    """Migrate `gap_log.json` to the append-only log without blocking the event loop."""
+    return await asyncio.to_thread(_migrate_legacy_gap_log)
+
 
 gap_log_lock = asyncio.Lock()
 
-async def _log_gap(query, reason, thread_id=None):
- """Record a question the bot could not answer. Never raises: a full disk or a locked file
- must not stop the bot from answering."""
- async with gap_log_lock:
-    entry = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "query": query,
-        "reason": reason,
-    }
-    if thread_id:
-        entry["thread_id"] = thread_id
-    try:
-        entries = _load_gap_log()
-        entries.append(entry)
-        _save_gap_log(entries)
-    except Exception:
-        logger.exception(f"Could not write {GAP_LOG_PATH}, entry lost: {entry}")
-        return
+
+async def _log_gap(query: str, reason: str, thread_id: int | None = None) -> None:
+    """Record a question the bot could not answer. Never raises: a full disk or a locked file
+    must not stop the bot from answering. Each call is one O(1) append to the JSON Lines log."""
+    async with gap_log_lock:
+        entry = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "query": query,
+            "reason": reason,
+        }
+        if thread_id:
+            entry["thread_id"] = thread_id
+        try:
+            await asyncio.to_thread(_migrate_legacy_gap_log)
+            await asyncio.to_thread(_append_gap_line, _gap_log_line(entry), GAP_LOG_PATH)
+        except Exception:
+            logger.exception("Could not write %s, entry lost: %s", GAP_LOG_PATH, entry)
+            return
     logger.info(f"Gap logged: {reason} — query: {query[:80]}")
 
 
@@ -1020,4 +1135,5 @@ if __name__ == "__main__":
         exit(1)
 
     logger.info("Starting bot...")
+    asyncio.run(migrate_legacy_gap_log())
     client.run(DISCORD_TOKEN)

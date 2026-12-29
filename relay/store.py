@@ -112,7 +112,9 @@ class Store:
 
     def server_for_app(self, app_id: str) -> sqlite3.Row | None:
         return self.db.execute("SELECT * FROM servers WHERE app_id = ?", (app_id,)).fetchone()
-
+    def servers(self) -> list[sqlite3.Row]:
+        return self.db.execute("SELECT * FROM servers").fetchall()
+    
     def set_channel(self, guild_id: int, channel_id: int | None) -> None:
         with self.db:
             self.db.execute("UPDATE servers SET channel_id = ? WHERE guild_id = ?", (channel_id, guild_id))

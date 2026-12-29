@@ -41,7 +41,8 @@ The answer goes back through the relay and is posted in Discord, where everyone 
 - A fingerprint (hash) of each app's key, not the key itself.
 
 When SkillBot is removed from a server, the relay deletes that server, its waiting questions and the
-computer's name.
+computer's name. If the relay is offline when SkillBot is removed, it deletes that data the next time
+it connects to Discord.
 
 **On the operator's computer**
 

@@ -546,6 +546,99 @@ class ConnectTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.discord.posted, [])
         self.assertIsNotNone(self.store.question(question["id"]))
 
+    async def test_concurrent_answers_deliver_once(self):
+        token = self.store.register_app()
+        app_id = self.store.app_for_token(token)
+        self.store.link_server(900, app_id, "Test Server")
+        question = self.ask()
+        started, release = asyncio.Event(), asyncio.Event()
+        calls, sent = 0, []
+
+        async def deliver(q, answer):
+            nonlocal calls
+            calls += 1
+            started.set()
+            await release.wait()
+            self.discord.posted.append((q["guild_id"], q["text"], answer))
+            return True
+
+        async def send(target, data):
+            sent.append((target, data))
+
+        self.discord.deliver = deliver
+        self.relay.send = send
+        payload = {"type": "answer", "id": question["id"], "text": "ans"}
+        first = asyncio.create_task(self.relay.handle(app_id, payload))
+        await started.wait()
+        second = asyncio.create_task(self.relay.handle(app_id, payload))
+        await asyncio.sleep(0)
+        self.assertIn(question["id"], self.relay.delivering)
+        self.assertEqual((calls, sent), (1, []))
+        release.set()
+        await asyncio.gather(first, second)
+        self.assertEqual(calls, 1)
+        self.assertEqual(sent, [(app_id, {"type": "delivered", "id": question["id"]})])
+        self.assertNotIn(question["id"], self.relay.delivering)
+        self.assertIsNone(self.store.question(question["id"]))
+
+    async def test_failed_deliver_clears_delivering_for_retry(self):
+        token = self.store.register_app()
+        app_id = self.store.app_for_token(token)
+        self.store.link_server(900, app_id, "Test Server")
+        question = self.ask()
+        payload = {"type": "answer", "id": question["id"], "text": "ans"}
+        orig_deliver = self.discord.deliver
+        self.discord.deliver = Mock(side_effect=RuntimeError("boom"))
+        with self.assertLogs("relay", "ERROR"):
+            await self.relay.handle(app_id, payload)
+        self.assertNotIn(question["id"], self.relay.delivering)
+        self.assertIsNotNone(self.store.question(question["id"]))
+
+        self.discord.deliver, self.discord.fail = orig_deliver, True
+        await self.relay.handle(app_id, payload)
+        self.assertNotIn(question["id"], self.relay.delivering)
+        self.assertIsNotNone(self.store.question(question["id"]))
+
+        self.discord.fail = False
+        await self.relay.handle(app_id, payload)
+        self.assertEqual(len(self.discord.posted), 1)
+        self.assertNotIn(question["id"], self.relay.delivering)
+        self.assertIsNone(self.store.question(question["id"]))
+
+    async def test_failed_old_close_cleans_up_socket(self):
+        token = self.store.register_app()
+        app_id = self.store.app_for_token(token)
+        request = SimpleNamespace(headers={"Authorization": f"Bearer {token}"})
+
+        async def prepare(_):
+            pass
+
+        for error in (RuntimeError("close failed"), asyncio.CancelledError()):
+            with self.subTest(error=type(error).__name__):
+                async def close(err=error):
+                    raise err
+
+                self.relay.sockets[app_id] = SimpleNamespace(close=close)
+                fake_ws = SimpleNamespace(prepare=prepare, closed=False)
+                with patch("relay.server.web.WebSocketResponse", return_value=fake_ws):
+                    with self.assertRaises(type(error)):
+                        await self.relay.connect(request)
+                self.assertFalse(self.relay.online(app_id))
+                self.assertNotIn(app_id, self.relay.sockets)
+
+        replacement = SimpleNamespace(closed=False)
+
+        async def replace_and_fail():
+            self.relay.sockets[app_id] = replacement
+            raise RuntimeError("close failed")
+
+        self.relay.sockets[app_id] = SimpleNamespace(close=replace_and_fail)
+        fake_ws = SimpleNamespace(prepare=prepare, closed=False)
+        with patch("relay.server.web.WebSocketResponse", return_value=fake_ws):
+            with self.assertRaises(RuntimeError):
+                await self.relay.connect(request)
+        self.assertIs(self.relay.sockets.get(app_id), replacement)
+
     async def test_moving_a_server_to_another_computer(self):
         first, second = await self.start_app("a"), await self.start_app("b")
         await self.approve(first)

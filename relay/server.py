@@ -91,6 +91,7 @@ class Relay:
         self.discord = discord_side
         self.discord_url = discord_url
         self.sockets: dict[str, web.WebSocketResponse] = {}
+        self.delivering: set[int] = set()
         self.registered: list[tuple[float, str]] = []  # when and from which address, for the last hour
         self.approvals: dict[str, Approval] = {}
 
@@ -149,9 +150,9 @@ class Relay:
         await socket.prepare(request)
         old = self.sockets.get(app_id)
         self.sockets[app_id] = socket
-        if old:
-            await old.close()
         try:
+            if old:
+                await old.close()
             await self.send_server(app_id)
             await self.send_waiting(app_id)
             async for message in socket:
@@ -175,15 +176,24 @@ class Relay:
             if question and question["guild_id"] != server["guild_id"]:
                 return  # an app may only answer its own server's questions
             if question:
-                text = str(data["text"])[:MAX_ANSWER]
+                qid = question["id"]
+                if qid in self.delivering:
+                    return
+                self.delivering.add(qid)
                 try:
-                    posted = await self.discord.deliver(question, text)
-                except Exception:
-                    logger.exception("Posting the answer to question %s failed", question["id"])
-                    posted = False
-                if not posted:
-                    return  # stays saved; sent to the app again on its next connection
-                self.store.delete_question(question["id"])
+                    text = str(data["text"])[:MAX_ANSWER]
+                    try:
+                        posted = await self.discord.deliver(question, text)
+                    except Exception:
+                        logger.exception("Posting the answer to question %s failed", qid)
+                        posted = False
+                    if not posted:
+                        return  # stays saved; sent to the app again on its next connection
+                    self.store.delete_question(qid)
+                    await self.send(app_id, {"type": "delivered", "id": int(data["id"])})
+                finally:
+                    self.delivering.discard(qid)
+                return
             await self.send(app_id, {"type": "delivered", "id": int(data["id"])})
         elif data["type"] == "set_channel":
             channel_id = int(data["channel_id"]) if data.get("channel_id") else None

@@ -14,6 +14,7 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlparse
 
@@ -546,7 +547,7 @@ class ConnectTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.discord.posted, [])
         self.assertIsNotNone(self.store.question(question["id"]))
 
-    async def test_concurrent_answers_deliver_once(self):
+    async def test_concurrent_answers_deliver_once(self) -> None:
         token = self.store.register_app()
         app_id = self.store.app_for_token(token)
         self.store.link_server(900, app_id, "Test Server")
@@ -554,7 +555,7 @@ class ConnectTests(unittest.IsolatedAsyncioTestCase):
         started, release = asyncio.Event(), asyncio.Event()
         calls, sent = 0, []
 
-        async def deliver(q, answer):
+        async def deliver(q: sqlite3.Row, answer: str) -> bool:
             nonlocal calls
             calls += 1
             started.set()
@@ -562,7 +563,7 @@ class ConnectTests(unittest.IsolatedAsyncioTestCase):
             self.discord.posted.append((q["guild_id"], q["text"], answer))
             return True
 
-        async def send(target, data):
+        async def send(target: str, data: dict[str, Any]) -> None:
             sent.append((target, data))
 
         self.discord.deliver = deliver
@@ -581,7 +582,7 @@ class ConnectTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(question["id"], self.relay.delivering)
         self.assertIsNone(self.store.question(question["id"]))
 
-    async def test_failed_deliver_clears_delivering_for_retry(self):
+    async def test_failed_deliver_clears_delivering_for_retry(self) -> None:
         token = self.store.register_app()
         app_id = self.store.app_for_token(token)
         self.store.link_server(900, app_id, "Test Server")
@@ -605,17 +606,17 @@ class ConnectTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(question["id"], self.relay.delivering)
         self.assertIsNone(self.store.question(question["id"]))
 
-    async def test_failed_old_close_cleans_up_socket(self):
+    async def test_failed_old_close_cleans_up_socket(self) -> None:
         token = self.store.register_app()
         app_id = self.store.app_for_token(token)
         request = SimpleNamespace(headers={"Authorization": f"Bearer {token}"})
 
-        async def prepare(_):
+        async def prepare(_: Any) -> None:
             pass
 
         for error in (RuntimeError("close failed"), asyncio.CancelledError()):
             with self.subTest(error=type(error).__name__):
-                async def close(err=error):
+                async def close(err: BaseException = error) -> None:
                     raise err
 
                 self.relay.sockets[app_id] = SimpleNamespace(close=close)
@@ -628,7 +629,7 @@ class ConnectTests(unittest.IsolatedAsyncioTestCase):
 
         replacement = SimpleNamespace(closed=False)
 
-        async def replace_and_fail():
+        async def replace_and_fail() -> None:
             self.relay.sockets[app_id] = replacement
             raise RuntimeError("close failed")
 
@@ -638,6 +639,26 @@ class ConnectTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(RuntimeError):
                 await self.relay.connect(request)
         self.assertIs(self.relay.sockets.get(app_id), replacement)
+
+    async def test_send_waiting_skips_delivering_and_deleted_questions(self) -> None:
+        token = self.store.register_app()
+        app_id = self.store.app_for_token(token)
+        self.store.link_server(900, app_id, "Test Server")
+        q1, q2, q3 = self.ask("one"), self.ask("two"), self.ask("three")
+        self.relay.delivering.add(q2["id"])
+        sent: list[int] = []
+
+        async def send(_: str, data: dict[str, Any]) -> None:
+            sent.append(data["id"])
+            if data["id"] == q1["id"]:
+                self.store.delete_question(q3["id"])
+
+        self.relay.send = send
+        try:
+            await self.relay.send_waiting(app_id)
+        finally:
+            self.relay.delivering.discard(q2["id"])
+        self.assertEqual(sent, [q1["id"]])
 
     async def test_moving_a_server_to_another_computer(self):
         first, second = await self.start_app("a"), await self.start_app("b")

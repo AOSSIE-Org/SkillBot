@@ -247,6 +247,9 @@ class Relay:
     async def send_waiting(self, app_id: str) -> None:
         server = self.store.server_for_app(app_id)
         for question in self.store.waiting(server["guild_id"]) if server else []:
+            qid = question["id"]
+            if qid in self.delivering or self.store.question(qid) is None:
+                continue
             await self.send_question(app_id, question)
 
     # --- called by the browser after the person approves on Discord ---------------------------

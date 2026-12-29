@@ -34,13 +34,14 @@ class SkillBotDiscord(discord.Client):
 
     async def on_ready(self) -> None:
         logger.info("Connected to Discord as %s in %d servers", self.user, len(self.guilds))
-        live_guild_ids = {guild.id for guild in self.guilds}
-        for row in self.store.servers():
-            if row["guild_id"] not in live_guild_ids:
-                app_id = self.store.unlink_server(row["guild_id"])
-                logger.info("Removed stale server %s (bot left while offline)", row["guild_id"])
-                if app_id and self.relay:
-                    await self.relay.send_server(app_id)
+        guild_ids = [row["guild_id"] for row in self.store.servers()]
+        for guild_id in guild_ids:
+            if any(g.id == guild_id for g in self.guilds):
+                continue
+            app_id = self.store.unlink_server(guild_id)
+            logger.info("Removed stale server %s (bot left while offline)", guild_id)
+            if app_id and getattr(self, "relay", None):
+                await self.relay.send_server(app_id)
 
     async def ask(self, interaction: discord.Interaction, question: str) -> None:
         async def private(text: str) -> None:

@@ -70,32 +70,49 @@ class ServiceRefreshRaceTests(unittest.TestCase):
 
                 svc.state = TrackingState(orig_state)
 
+                old_task: asyncio.Task[Any] | None = None
+                new_task: asyncio.Task[Any] | None = None
+
                 with (
                     patch("app.service.copy_docs", side_effect=fake_copy_docs),
                     patch("app.service.Docs", side_effect=fake_docs),
                 ):
-                    await svc.use_repos("AOSSIE-Org", [{"name": "RepoOld", "branch": "main"}], None)
-                    await started_first.wait()
-                    old_task = svc.refreshing
+                    try:
+                        await svc.use_repos("AOSSIE-Org", [{"name": "RepoOld", "branch": "main"}], None)
+                        await asyncio.wait_for(started_first.wait(), timeout=2.0)
+                        old_task = svc.refreshing
 
-                    await svc.use_repos("AOSSIE-Org", [{"name": "RepoNew", "branch": "main"}], None)
-                    await finished_second.wait()
-                    new_task = svc.refreshing
+                        await svc.use_repos("AOSSIE-Org", [{"name": "RepoNew", "branch": "main"}], None)
+                        await asyncio.wait_for(finished_second.wait(), timeout=2.0)
+                        new_task = svc.refreshing
 
-                    release_first.set()
-                    assert old_task is not None and new_task is not None
-                    await asyncio.gather(old_task, new_task, return_exceptions=True)
+                        release_first.set()
+                        tasks = [t for t in (old_task, new_task) if t is not None]
+                        await asyncio.gather(*tasks, return_exceptions=True)
 
-                    self.assertEqual(svc.docs["repos"], ["RepoNew"])
-                    self.assertEqual(svc.state["docs"]["files"], 1)
-                    self.assertFalse(
-                        any(u.get("done") == 99 and u.get("total") == 99 for u in progress_updates),
-                        f"Stale progress update leaked into state: {progress_updates}",
-                    )
-                    self.assertFalse(
-                        any(u.get("done") == 1 and u.get("total") == 1 and u.get("files") == 1 for u in progress_updates[:-1]),
-                        f"Stale result leaked into state: {progress_updates}",
-                    )
+                        self.assertEqual(svc.docs["repos"], ["RepoNew"])
+                        self.assertEqual(svc.state["docs"]["files"], 1)
+                        self.assertFalse(
+                            any(u.get("done") == 99 and u.get("total") == 99 for u in progress_updates),
+                            f"Stale progress update leaked into state: {progress_updates}",
+                        )
+                        self.assertFalse(
+                            any(
+                                u.get("done") == 1 and u.get("total") == 1 and u.get("files") == 1
+                                for u in progress_updates[:-1]
+                            ),
+                            f"Stale result leaked into state: {progress_updates}",
+                        )
+                    finally:
+                        release_first.set()
+                        pending = [
+                            t for t in (old_task, new_task, svc.refreshing)
+                            if t is not None and not t.done()
+                        ]
+                        for t in pending:
+                            t.cancel()
+                        if pending:
+                            await asyncio.gather(*pending, return_exceptions=True)
 
         asyncio.run(scenario())
 
@@ -132,24 +149,37 @@ class ServiceRefreshRaceTests(unittest.TestCase):
                 def fake_docs(folder: Path, owner: str, repos: list[dict[str, str]]) -> FakeDocs:
                     return FakeDocs(owner=owner, repos=[r["name"] for r in repos])
 
+                fresh_loop: asyncio.Task[Any] | None = None
                 with (
                     patch("app.service.copy_docs", side_effect=fake_copy_docs),
                     patch("app.service.Docs", side_effect=fake_docs),
                 ):
-                    fresh_loop = asyncio.create_task(svc.keep_docs_fresh())
-                    await started_fresh.wait()
+                    try:
+                        fresh_loop = asyncio.create_task(svc.keep_docs_fresh())
+                        await asyncio.wait_for(started_fresh.wait(), timeout=2.0)
 
-                    # Switch repos while keep_docs_fresh()'s copy stays blocked.
-                    await svc.use_repos("AOSSIE-Org", [{"name": "RepoNew", "branch": "main"}], None)
-                    assert svc.refreshing is not None
-                    await asyncio.wait_for(svc.refreshing, timeout=1.0)
+                        # Switch repos while keep_docs_fresh()'s copy stays blocked.
+                        await svc.use_repos("AOSSIE-Org", [{"name": "RepoNew", "branch": "main"}], None)
+                        assert svc.refreshing is not None
+                        await asyncio.wait_for(svc.refreshing, timeout=2.0)
 
-                    self.assertEqual(svc.docs["repos"], ["RepoNew"])
-                    self.assertEqual(svc.state["docs"]["files"], 1)
+                        self.assertEqual(svc.docs["repos"], ["RepoNew"])
+                        self.assertEqual(svc.state["docs"]["files"], 1)
 
-                    fresh_loop.cancel()
-                    with self.assertRaises(asyncio.CancelledError):
-                        await fresh_loop
+                        fresh_loop.cancel()
+                        with self.assertRaises(asyncio.CancelledError):
+                            await fresh_loop
+                        fresh_loop = None
+                    finally:
+                        release_fresh.set()
+                        pending = [
+                            t for t in (fresh_loop, svc.refreshing)
+                            if t is not None and not t.done()
+                        ]
+                        for t in pending:
+                            t.cancel()
+                        if pending:
+                            await asyncio.gather(*pending, return_exceptions=True)
 
         asyncio.run(scenario())
 

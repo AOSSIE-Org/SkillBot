@@ -295,6 +295,9 @@ class Service:
                     self.state["ollama"] = {"status": "off"}  # check_ollama() sees what it can do
                     return True
                 await asyncio.sleep(1)
+        except FriendlyError:
+            self.state["ollama"] = {"status": "missing"}
+            return False
         except OSError:
             logger.exception("Ollama could not be started")
         self.state["ollama"] = {"status": "stopped"}

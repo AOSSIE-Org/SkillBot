@@ -96,7 +96,10 @@ class Ollama:
         return Path(found) if found else None
 
     def start(self) -> None:
+        """Start Ollama if it is installed."""
         path = self.installed()
+        if path is None:
+            raise FriendlyError("Ollama is not installed. Download it from https://ollama.com/download")
         if path.name == "ollama app.exe":
             command = [str(path), "hidden"]  # without opening Ollama's own window
         else:

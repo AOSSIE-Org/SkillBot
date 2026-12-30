@@ -9,8 +9,10 @@ import tempfile
 import threading
 import unittest
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock, Mock, patch
 
 from app import autostart, config, msstore
@@ -181,6 +183,58 @@ class WindowsTests(unittest.TestCase):
 
     def test_this_copy_is_not_from_the_store(self):
         self.assertIsNone(msstore.family())
+
+    def test_family_matches_only_skillbots_package(self) -> None:
+        """Ignore other Store packages (such as Microsoft Store Python), while keeping SkillBot's identity."""
+        self.addCleanup(msstore.family.cache_clear)
+
+        def fake_api(returned: str) -> Callable[[Any, Any], int]:
+            def call(length_ref: Any, buf: Any) -> int:
+                value = returned + "\0"
+                if buf is None:
+                    length_ref._obj.value = len(value)
+                    return 122  # ERROR_INSUFFICIENT_BUFFER
+                buf.value = value
+                return 0
+
+            return call
+
+        fake_kernel32 = SimpleNamespace(GetCurrentPackageFamilyName=fake_api("PythonSoftwareFoundation.Python.3.12_abc"))
+        with patch("app.msstore.ctypes.windll", SimpleNamespace(kernel32=fake_kernel32)):
+            msstore.family.cache_clear()
+            self.assertIsNone(msstore.family())
+
+            # Unfrozen process inside SkillBot's package (as installer/store/check.py runs).
+            expected = msstore._package_name()
+            self.assertTrue(expected)
+            skillbot_family = f"{expected}_abc123"
+            fake_kernel32.GetCurrentPackageFamilyName = fake_api(skillbot_family)
+            msstore.family.cache_clear()
+            self.assertEqual(msstore.family(), skillbot_family)
+
+            # Matching is case-insensitive and requires the _<PublisherId> separator.
+            fake_kernel32.GetCurrentPackageFamilyName = fake_api(skillbot_family.lower())
+            msstore.family.cache_clear()
+            self.assertEqual(msstore.family(), skillbot_family.lower())
+            fake_kernel32.GetCurrentPackageFamilyName = fake_api(expected)
+            msstore.family.cache_clear()
+            self.assertIsNone(msstore.family())
+
+            # Frozen Store build reads AppxManifest.xml next to the executable.
+            manifest = self.folder / "AppxManifest.xml"
+            manifest.write_text(
+                '<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10">'
+                '<Identity Name="Example.SkillBot" Publisher="CN=Test" Version="1.0.0.0" /></Package>',
+                encoding="utf-8",
+            )
+            with patch.object(sys, "frozen", True, create=True), \
+                 patch.object(sys, "executable", str(self.folder / "SkillBot.exe")):
+                fake_kernel32.GetCurrentPackageFamilyName = fake_api("Example.SkillBot_xyz789")
+                msstore.family.cache_clear()
+                self.assertEqual(msstore.family(), "Example.SkillBot_xyz789")
+                fake_kernel32.GetCurrentPackageFamilyName = fake_api("Other.App_xyz789")
+                msstore.family.cache_clear()
+                self.assertIsNone(msstore.family())
 
     def test_removing_deletes_only_skillbots_own_files(self):
         home = config.home()

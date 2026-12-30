@@ -109,8 +109,12 @@ def clean_bot_mention(content: str) -> str:
 
 
 def _gap_log_line(entry: dict) -> str:
-    """Serialize one gap entry as a single JSON Lines record."""
-    return json.dumps(entry, ensure_ascii=False, default=str)
+    """Serialize one gap entry as an encoding-safe, single-line JSON record.
+
+    `ensure_ascii=True` escapes non-ASCII and lone surrogates so every entry is valid UTF-8
+    on disk, matching the legacy writer's encoding behavior.
+    """
+    return json.dumps(entry, ensure_ascii=True, default=str)
 
 
 gap_log_thread_lock = threading.Lock()
@@ -202,13 +206,14 @@ def _recover_trailing_gap_record(path: Path) -> None:
             f.truncate(offset)
         logger.warning("Quarantined incomplete trailing gap-log record in %s", corrupt)
 
-    # Invalid UTF-8 is left untouched so the read handlers can report it and keep the file
-    # intact; malformed JSON bytes are quarantined as an incomplete record.
     try:
         text = tail.decode("utf-8")
     except UnicodeDecodeError:
-        logger.warning("Invalid UTF-8 trailing gap-log record in %s, leaving it untouched", path)
-        raise
+        # A truncated multi-byte character is an incomplete record; quarantine the raw bytes
+        # so subsequent appends can continue without losing the complete prefix.
+        logger.warning("Invalid UTF-8 trailing gap-log record in %s, quarantining", path)
+        quarantine()
+        return
     try:
         parsed = json.loads(text)
     except json.JSONDecodeError:
@@ -298,7 +303,7 @@ def _migrate_legacy_gap_log(path: Path | None = None) -> int:
                     migrated += 1
             backup = _unused_backup_path(legacy)
             legacy.rename(backup)
-    except (OSError, UnicodeDecodeError) as e:
+    except (OSError, UnicodeError) as e:
         logger.error("Could not finish migrating %s, leaving it in place: %s", legacy, e)
         return 0
     logger.info(

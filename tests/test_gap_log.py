@@ -228,15 +228,39 @@ class GapLogTests(unittest.IsolatedAsyncioTestCase):
         await bot._log_gap("q?", "no_matching_docs")
         self.assertEqual([e["query"] for e in read_lines(self.log_path)], ["q?"])
 
-    async def test_invalid_utf8_target_file_does_not_stop_migration(self) -> None:
+    async def test_invalid_utf8_target_tail_is_quarantined_and_migration_continues(self) -> None:
         legacy = [{"timestamp": "2026-01-01T00:00:00+00:00", "query": "old?", "reason": "no_repo_context"}]
         self.legacy_path().write_text(json.dumps(legacy), encoding="utf-8")
         self.log_path.write_bytes(b"\xff")
         with patch.object(bot.logger, "warning") as warned:
-            self.assertEqual(await bot.migrate_legacy_gap_log(), 0)
+            self.assertEqual(await bot.migrate_legacy_gap_log(), 1)
         self.assertTrue(warned.called)
-        self.assertEqual(self.log_path.read_bytes(), b"\xff")
-        self.assertEqual(self.legacy_path().read_text(encoding="utf-8"), json.dumps(legacy))
+        corrupt = self.log_path.with_name("gap_log.jsonl.corrupt")
+        self.assertEqual(corrupt.read_bytes(), b"\xff\n")
+        await bot._log_gap("q?", "no_matching_docs")
+        self.assertEqual([e["query"] for e in read_lines(self.log_path)], ["old?", "q?"])
+        self.assertTrue(self.backup_path().is_file())
+
+    async def test_truncated_multibyte_tail_is_quarantined_without_blocking_appends(self) -> None:
+        record = {"timestamp": "2026-01-01T00:00:00+00:00", "query": "first?", "reason": "no_matching_docs"}
+        fragment = b'{"query": "\xc3'
+        self.log_path.write_bytes(json.dumps(record).encode("utf-8") + b"\n" + fragment)
+        await bot._log_gap("q?", "no_matching_docs")
+        await bot._log_gap("q2?", "no_repo_context")
+        self.assertEqual([e["query"] for e in read_lines(self.log_path)], ["first?", "q?", "q2?"])
+        corrupt = self.log_path.with_name("gap_log.jsonl.corrupt")
+        self.assertEqual(corrupt.read_bytes(), fragment + b"\n")
+
+    async def test_lone_surrogate_in_legacy_entry_does_not_break_startup(self) -> None:
+        legacy_json = (
+            r'[{"timestamp": "2026-01-01T00:00:00+00:00", "query": "\ud800", "reason": "no_repo_context"}]'
+        )
+        self.legacy_path().write_text(legacy_json, encoding="utf-8")
+        self.assertEqual(await bot.migrate_legacy_gap_log(), 1)
+        self.assertIn(r"\ud800", self.log_path.read_text(encoding="utf-8"))
+        await bot._log_gap("q?", "no_matching_docs")
+        self.assertEqual(len(read_lines(self.log_path)), 2)
+        self.assertEqual(read_lines(self.log_path)[1]["query"], "q?")
 
     async def test_complete_trailing_record_without_newline_is_recovered(self) -> None:
         record = {"timestamp": "2026-01-01T00:00:00+00:00", "query": "first?", "reason": "no_matching_docs"}

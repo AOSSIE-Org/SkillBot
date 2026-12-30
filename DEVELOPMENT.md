@@ -19,4 +19,8 @@ Legacy `gap_log.json` arrays are migrated on startup and on the first gap logged
 python -c "import asyncio, bot; asyncio.run(bot.migrate_legacy_gap_log())"
 ```
 
-Migration is idempotent: entries already in `gap_log.jsonl` are skipped regardless of JSON key order. A legacy or target file with malformed UTF-8 / JSON is left untouched and logged so startup and subsequent appends continue.
+Migration is idempotent: entries already in `gap_log.jsonl` are skipped regardless of JSON key order.
+Malformed legacy files (invalid UTF-8/JSON or a non-array) are left untouched and logged so startup and
+subsequent appends continue. Incomplete trailing target records — including truncated UTF-8 bytes — are
+recovered (complete record missing its newline) or quarantined to `gap_log.jsonl.corrupt` before
+migration/appends so complete history is preserved and logging keeps working.

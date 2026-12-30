@@ -119,10 +119,25 @@ class Part:
     url: str
 
 
+# Plurals whose -ies ending does not come from -y, so a -y "singular" would be bogus.
+NOT_Y_PLURALS = frozenset({"series", "species", "ties", "lies", "dies", "pies"})
+
+
 def words(text: str) -> list[str]:
+    """Split text into search tokens, adding -y singulars for -ies plurals."""
     text = re.sub(r"([a-z])([A-Z])", r"\1 \2", text)  # OrgExplorer -> Org Explorer
     found = [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOP_WORDS and len(w) > 1]
-    return [w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in found]
+    normalized: list[str] = []
+    for w in found:
+        if len(w) > 3 and w.endswith("s") and not w.endswith("ss"):
+            normalized.append(w[:-1])
+            if len(w) > 4 and w.endswith("ies") and w not in NOT_Y_PLURALS:
+                singular = w[:-3] + "y"
+                if singular not in STOP_WORDS:
+                    normalized.append(singular)
+        else:
+            normalized.append(w)
+    return normalized
 
 
 def clean(markdown: str) -> str:

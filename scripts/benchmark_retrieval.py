@@ -10,6 +10,7 @@ import tempfile
 import timeit
 import tracemalloc
 from pathlib import Path
+from types import ModuleType
 
 # Run from the patched SkillBot checkout. No network or model is required.
 ROOT = Path.cwd()
@@ -17,7 +18,7 @@ BASE_BLOB = "9a59dfb93b3829a67d66a83b05bc186ddc6d3639"  # upstream 21dc371, app/
 DIGEST = "28af1b1b1932b75b623efc5170d7a50cdb949edd820ef776bde8614cf5648ece"
 
 
-def load_module(name: str, path: Path):
+def load_module(name: str, path: Path) -> ModuleType:
     """Import the requested file without modifying the Git checkout."""
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)

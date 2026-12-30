@@ -7,13 +7,30 @@ the list of programs that start with Windows, and asks Windows for that instead.
 
 import ctypes
 import functools
+import json
 import os
 import sys
+import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
 NOT_FROM_THE_STORE = 15700  # APPMODEL_ERROR_NO_PACKAGE
 TASK = "SkillBot"  # the TaskId in installer/store/AppxManifest.xml
 NEVER_ASK = 1  # CRYPTPROTECT_UI_FORBIDDEN
+
+
+def _package_name() -> str | None:
+    """Read SkillBot's Store package name from AppxManifest.xml (frozen) or identity.json (source/CI)."""
+    try:
+        if getattr(sys, "frozen", False):
+            manifest = Path(sys.executable).parent / "AppxManifest.xml"
+            identity = ElementTree.parse(manifest).getroot().find("{*}Identity")
+            name = identity.get("Name") if identity is not None else None
+        else:
+            identity_file = Path(__file__).resolve().parent.parent / "installer" / "store" / "identity.json"
+            name = json.loads(identity_file.read_text(encoding="utf-8")).get("name")
+    except (OSError, ValueError, ElementTree.ParseError):
+        return None
+    return name if isinstance(name, str) and name else None
 
 
 @functools.cache
@@ -26,7 +43,14 @@ def family() -> str | None:
     if name(ctypes.byref(length), None) == NOT_FROM_THE_STORE:
         return None
     text = ctypes.create_unicode_buffer(length.value)
-    return text.value if name(ctypes.byref(length), text) == 0 else None
+    if name(ctypes.byref(length), text) != 0:
+        return None
+    # Running from source under Microsoft Store Python reports Python's own package family, not SkillBot's.
+    expected = _package_name()
+    package, sep, _ = text.value.partition("_")
+    if not expected or not sep or package.casefold() != expected.casefold():
+        return None
+    return text.value
 
 
 def folder() -> Path:

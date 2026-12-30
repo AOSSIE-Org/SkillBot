@@ -45,7 +45,9 @@ def home() -> Path:
         return Path(os.environ["LOCALAPPDATA"]) / "SkillBot"
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / "SkillBot"
-    return Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "skillbot"
+    xdg = os.getenv("XDG_DATA_HOME")
+    base = Path(xdg) if xdg and Path(xdg).is_absolute() else Path.home() / ".local" / "share"
+    return base / "skillbot"
 
 
 class StoreProblem(FriendlyError):

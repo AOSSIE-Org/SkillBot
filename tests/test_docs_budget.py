@@ -16,12 +16,12 @@ class DocsBudgetTests(unittest.TestCase):
             return Docs(Path(folder), "Org", [{"name": "Demo", "branch": "main"}])
 
     def test_shorter_match_fills_remaining_space(self):
-        # Each long passage keeps its trailing newline (1,101 characters).
-        # After six, the remaining 394 characters fit only the lower-ranked note.
+        # Six 1,100-character passages fit. The next six score higher than
+        # the short note but cannot fit in the remaining 400 characters.
         long = "# " + "install " * 137 + "it"
         note = "# Quick tip\nRun install once after downloading the package."
         docs = self.make_docs([long] * 12 + [note])
-        self.assertEqual([p.text for p in docs.find("install")], [long + "\n"] * 6 + [note])
+        self.assertEqual([p.text for p in docs.find("install")], [long] * 6 + [note])
 
     def test_at_most_twelve_passages_even_with_space_left(self):
         docs = self.make_docs(["# Install"] * 15)

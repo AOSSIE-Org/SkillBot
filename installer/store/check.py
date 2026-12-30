@@ -224,7 +224,7 @@ open({str(report)!r}, "w").write(json.dumps(r))
     check("the switch in the app turns it off and on", found.get("turned off") and found.get("turned on"), found)
     check("programs it starts, like Ollama, are not part of it", found.get("another program") == "None")
 
-    newer, old = build.build_store_package("1.0.99"), pids()
+    newer, old = build.build_store_package("99.0.0"), pids()
     sign(newer)
     powershell(f"Add-AppxPackage '{newer}' -DeferRegistrationWhenPackagesAreInUse")
     await asyncio.sleep(5)
@@ -233,7 +233,7 @@ open({str(report)!r}, "w").write(json.dumps(r))
     await until(lambda: not relay.sockets)
     start()
     check("is the same app after the update", await until(lambda: app in relay.sockets))
-    check("is the new version", powershell("(Get-Process SkillBot).Path").count("_1.0.99.0_"))
+    check("is the new version", powershell("(Get-Process SkillBot).Path").count("_99.0.0.0_"))
     check("keeps its key, settings and automatic start", keys.get_password("", "relay") == token
           and json.loads(settings.read_text(encoding="utf-8"))["owner"] == "AOSSIE-Org" and startup_state() == 2)
 

@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 
 from app.ai import NOT_FOUND, write_answer
-from app.docs import CHUNK_CHARS, Docs, Part, split
+from app.docs import CHUNK_CHARS, Docs, Part
 
 
 class SourceLinkTests(unittest.IsolatedAsyncioTestCase):
@@ -23,7 +23,7 @@ class SourceLinkTests(unittest.IsolatedAsyncioTestCase):
                "<b>Run</b> pip\n\n\n\n# Test\npytest\n")
         parts = self.index(raw.replace("\n", "\r\n"))
         self.assertEqual([p.lines for p in parts], [(5, 6), (10, 11)])
-        self.assertEqual([p.text for p in parts], split(raw))
+        self.assertEqual([p.text for p in parts], ["# Install\nRun pip", "# Test\npytest"])
         self.assertIn("Run pip", parts[0].text)
 
     def test_duplicate_headings_and_fenced_code(self) -> None:

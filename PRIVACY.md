@@ -50,7 +50,8 @@ it connects to Discord.
 - The app's key for the relay, and the OpenRouter key if one is connected, in the system's own credential store. The
   version from the Microsoft Store keeps them encrypted in its own folder. The relay never receives the OpenRouter key.
 
-Uninstalling the Windows app deletes all of this.
+Uninstalling the Windows app deletes all of this. On Linux, `skillbot --remove` deletes it, or
+`./SkillBot.AppImage --remove` for the AppImage. Run it before you uninstall.
 
 SkillBot does not sell, rent or share any of this data.
 

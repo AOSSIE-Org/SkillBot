@@ -6,9 +6,11 @@
 
 **Your projects' docs, answering questions on Discord.**
 
-[![Microsoft Store: coming soon](https://img.shields.io/badge/Microsoft_Store-coming_soon-5b2c83?style=for-the-badge)](#three-steps-to-set-it-up)
+[![Download for Linux](https://img.shields.io/badge/Linux-download-2e8b57?style=for-the-badge&logo=linux&logoColor=white)](#get-skillbot)
+[![Microsoft Store: coming soon](https://img.shields.io/badge/Microsoft_Store-coming_soon-5b2c83?style=for-the-badge)](#get-skillbot)
 
-[![Windows 10 and 11](https://img.shields.io/badge/Windows-10_and_11-0078d4)](#three-steps-to-set-it-up)
+[![Windows 10 and 11](https://img.shields.io/badge/Windows-10_and_11-0078d4)](#get-skillbot)
+[![Linux](https://img.shields.io/badge/Linux-Ubuntu,_Debian,_Fedora_and_more-e95420)](#get-skillbot)
 [![Price: free](https://img.shields.io/badge/price-free-2e8b57)](#good-to-know)
 [![AI: on your computer or OpenRouter](https://img.shields.io/badge/AI-on_your_computer_or_OpenRouter-5b2c83)](#choose-your-ai)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-2f5fd0)](LICENSE)
@@ -23,14 +25,14 @@
 [![Last commit](https://img.shields.io/github/last-commit/AOSSIE-Org/SkillBot/main?color=2f5fd0)](https://github.com/AOSSIE-Org/SkillBot/commits/main)
 [![Pull requests: welcome](https://img.shields.io/badge/pull_requests-welcome-2f5fd0)](CONTRIBUTING.md)
 
-[What you get](#what-you-get) · [Set it up](#three-steps-to-set-it-up) · [Choose an AI](#choose-your-ai) · [Privacy](#privacy) · [Security](#security) · [Questions](#good-to-know)
+[What you get](#what-you-get) · [Get SkillBot](#get-skillbot) · [Set it up](#three-steps-to-set-it-up) · [Choose an AI](#choose-your-ai) · [Privacy](#privacy) · [Security](#security) · [Questions](#good-to-know)
 
 </div>
 
 "How do I set this up?" "Where do I start?" New contributors ask, and your maintainers answer, again and again.
 
-With SkillBot they type `/ask` and get the answer right there in Discord. It comes from your GitHub organization's own
-docs, with links to where it was found.
+**SkillBot is a free, open-source Discord bot for open-source projects.** People type `/ask` and get the answer right
+there in Discord. It comes from the README and docs in your own GitHub repositories, with links to where it was found.
 
 <div align="center">
 <picture>
@@ -58,6 +60,22 @@ docs, with links to where it was found.
 </tr>
 </table>
 
+## Get SkillBot
+
+**Linux**, for 64-bit Intel and AMD computers:
+
+| Your system | Download | Then |
+|---|---|---|
+| Ubuntu, Debian, Mint | [SkillBot.deb](https://github.com/AOSSIE-Org/SkillBot/releases/latest/download/SkillBot.deb) | `sudo apt install ./SkillBot.deb` |
+| Fedora | [SkillBot.rpm](https://github.com/AOSSIE-Org/SkillBot/releases/latest/download/SkillBot.rpm) | `sudo dnf install ./SkillBot.rpm` |
+| openSUSE | [SkillBot.rpm](https://github.com/AOSSIE-Org/SkillBot/releases/latest/download/SkillBot.rpm) | `sudo zypper install --allow-unsigned-rpm ./SkillBot.rpm` |
+| Arch and others | [SkillBot.AppImage](https://github.com/AOSSIE-Org/SkillBot/releases/latest/download/SkillBot.AppImage) | Allow it to run as a program, then open it |
+
+It works on Ubuntu 22.04, Debian 12 and anything newer. After installing, open SkillBot like any other app.
+
+**Windows 10 and 11:** SkillBot is coming to the Microsoft Store. **[Join us on Discord](https://discord.gg/hjUhu33uAn)**
+to hear when it's there.
+
 ## Three steps to set it up
 
 <table>
@@ -77,9 +95,6 @@ docs, with links to where it was found.
 <td valign="top">Pick one, and people can start asking.</td>
 </tr>
 </table>
-
-SkillBot is coming to the Microsoft Store for Windows 10 and 11.
-**[Join us on Discord](https://discord.gg/hjUhu33uAn)** to hear when it's there.
 
 ## Choose your AI
 
@@ -111,6 +126,13 @@ also runs every day, and the others every week.
 
 Nothing. SkillBot is free, and so is the AI that runs on your own computer. If you choose OpenRouter instead, you pay
 them for what you use.
+</details>
+
+<details>
+<summary><b>Do I need a server or a Discord bot token?</b></summary>
+<br>
+
+No. SkillBot runs on the computer you already have. You click **Add to Discord**, pick your Discord server and approve.
 </details>
 
 <details>

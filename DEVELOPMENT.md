@@ -55,11 +55,11 @@ venv/Scripts/python -m app       # second terminal
 ```
 
 The app keeps its settings, docs and log in the system's app data folder
-(`%LOCALAPPDATA%\SkillBot` on Windows).
+(`%LOCALAPPDATA%\SkillBot` on Windows, `~/.local/share/skillbot` on Linux).
 
-On Windows, closing the window leaves SkillBot running, with an icon by the clock. Right-click the
-icon to quit. Only one copy runs at a time, so quit the copy you started from the source code before
-you open the installed one.
+On Windows and Linux, closing the window leaves SkillBot running, with an icon by the clock. Right-click the
+icon to quit, or run `venv/bin/python -m app --quit`. GNOME shows such icons only with an extension, which Ubuntu has.
+Only one copy runs at a time, so quit the copy you started from the source code before you open the installed one.
 
 ### 3. Build the Windows installer
 
@@ -98,7 +98,33 @@ An update that arrives while the app runs can wait until its next start, which t
 app instead, Microsoft's documentation says the Store starts it again. Packages installed by hand don't show this, so
 check it with the first update in the Store.
 
-### 4. Keep the relay running on your own computer
+### 4. Build the Linux packages
+
+On Ubuntu 22.04, because the packages work on systems at least as new as the one they are built on. The libraries to
+install first are in [`linux-app.yml`](./.github/workflows/linux-app.yml).
+
+```sh
+venv/bin/python -m pip install -r requirements-build.txt
+venv/bin/python installer/build.py --relay https://your-relay.example.org
+```
+
+This makes `dist/SkillBot.deb`, `.rpm` and `.AppImage`, for 64-bit Intel and AMD computers. They are about 150 MB, because
+they bring their own copy of the engine that draws the window. That way one build works on every distribution.
+
+On every pull request, the **Linux app** job installs them on Ubuntu, Debian, Fedora, openSUSE and Arch, and uses the app
+like a person would. To do the same on a computer you can throw away, install
+[uv](https://docs.astral.sh/uv/getting-started/installation/), then run `sh installer/linux/check.sh dist/SkillBot.deb`.
+
+### 5. Release
+
+1. Change the version in `app/__init__.py` and `VERSION`, and write what is new in `installer/release.md`.
+2. Merge that into `main`. The **Version Release** job builds and checks the Linux packages, then publishes them on GitHub.
+3. For Windows, send the new package to the Store (see step 3).
+
+The website and the README always link to the newest release. Linux doesn't update SkillBot by itself: people install the
+new package over the old one, and it keeps its settings.
+
+### 6. Keep the relay running on your own computer
 
 This makes Windows start the relay when you sign in, without a window. Run it in PowerShell from this
 folder. Messages go to `relay.log`.
@@ -117,7 +143,7 @@ Start-ScheduledTask 'SkillBot relay'
 
 `/ask` works only while this computer is on, and only for a SkillBot app on this same computer.
 
-### 5. Put the relay online
+### 7. Put the relay online
 
 It has to be on all the time, so it needs a host. Any host that runs a `Dockerfile` and keeps a
 folder works. On [Railway](https://docs.railway.com/pricing/free-trial) the free plan's $5 of monthly
@@ -150,7 +176,7 @@ On a host the relay reads `PORT`, `RELAY_URL` (its public address) and `DATA_DIR
 kept). Railway sets all of these by itself. `.env` is never uploaded: `.railwayignore` and
 `.dockerignore` let only the relay's own files through.
 
-### 6. Cut off one app
+### 8. Cut off one app
 
 If an app is misused, or its computer is lost, cancel its key. Run this where the relay runs, with the same
 settings:
@@ -175,6 +201,20 @@ The setup video in `site/video/` shows the app's own window. When the window cha
 Once SkillBot can be installed from the Microsoft Store, set `IN_STORE` to `true` at the top of `site/page.js`. The button
 then leads there, and the line below the setup video that says it is coming goes away. Visitors without JavaScript see the
 words in `site/index.html`, so change "Coming to the Microsoft Store" there too (two buttons and that line).
+
+### Being found
+
+Search engines and AI assistants such as ChatGPT describe SkillBot with the words they find on its public pages. These say
+what it is, so change them together:
+
+- the first lines of the README, and the repository's **About** text, which only an admin can change
+- in `site/index.html`: the description, the facts in `application/ld+json` and the section "Before you add it"
+- `site/llms.txt`, a short summary for AI tools
+
+For the Microsoft Store release, add Windows to `operatingSystem` and to the last question in `site/index.html`, and to
+`site/llms.txt`. If the website moves to another address, change it everywhere in `site/index.html` and `site/llms.txt`.
+On an address of its own, the website can also have a `robots.txt`. It has to let in `OAI-SearchBot`, which
+[ChatGPT's search](https://developers.openai.com/api/docs/bots) uses.
 
 ## Tests
 

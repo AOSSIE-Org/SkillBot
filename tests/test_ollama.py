@@ -8,7 +8,10 @@ from app.docs import FriendlyError
 
 
 class OllamaStartTests(unittest.TestCase):
-    def test_start_raises_friendly_error_when_not_installed(self):
+    """Tests for starting Ollama."""
+
+    def test_start_raises_friendly_error_when_not_installed(self) -> None:
+        """Verify Ollama.start() raises FriendlyError when Ollama is not installed."""
         ollama = Ollama(MagicMock())
         with patch.object(Ollama, "installed", return_value=None):
             with patch("app.ai.subprocess.Popen") as popen:

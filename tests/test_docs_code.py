@@ -1,0 +1,69 @@
+"""Offline checks that code in the docs reaches the AI as it was written."""
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from app.ai import write_answer
+from app.docs import Docs, clean
+
+FENCED = """```bash
+git clone https://github.com/<your-username>/Demo.git
+```"""
+PAGE = """```html
+<!-- Load the button -->
+<div id="app"></div>
+<script src="https://example.org/demo.js"></script>
+```"""
+
+
+class CodeInDocsTests(unittest.IsolatedAsyncioTestCase):
+    def test_code_blocks_are_kept(self) -> None:
+        in_a_list = "1. Clone it:\n   ```sh\n   git clone <url>\n   ```\n2. Done"
+        same_line = "- ```js\n  return <App />;\n  ```"
+        quoted = "> ```sh\n> cd <folder>\n> ```"
+        tildes = "~~~sh\ncd <folder>\n~~~"
+        longer = "````md\n```html\n<br>\n```\n<hr>\n````"
+        unclosed = "```sh\ncd <folder>"
+        for text in (FENCED, PAGE, in_a_list, same_line, quoted, tildes, longer, unclosed):
+            with self.subTest(text=text):
+                self.assertEqual(clean(text), text)
+
+    def test_inline_code_is_kept(self) -> None:
+        for text in ("Set `KEY=<your-key>` first.", "Use ``a `<b>` c`` here.", "Run `cd\n<folder>` now.",
+                     "Add `<div id=\"app\">` and `<!-- note -->`."):
+            with self.subTest(text=text):
+                self.assertEqual(clean(text), text)
+
+    def test_links_in_angle_brackets_are_kept(self) -> None:
+        text = "Open <https://example.org/start> or write to <help@example.org>."
+        self.assertEqual(clean(text), text)
+
+    def test_markup_outside_code_is_still_dropped(self) -> None:
+        badge = "[![Build](https://example.org/b.svg)](https://example.org)"
+        text = (f"<p align=\"center\"><img src=\"logo.png\"/></p>\n{badge}\n<h1>Demo</h1>\n"
+                f"<!-- Hidden:\n```sh\nold <command>\n```\n-->\nA lone ` mark.\n\n<br>\n{FENCED}\n</details>")
+        self.assertEqual(clean(text), f"Demo\n\nA lone ` mark.\n\n{FENCED}")
+
+    async def test_the_ai_gets_commands_as_written(self) -> None:
+        class ShowInput:
+            """Stands in for the AI and keeps what it is sent."""
+            sent = ""
+
+            async def chat(self, system: str, user: str) -> str:
+                self.sent = user
+                return "ok"
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "Org" / "Demo" / "README.md"
+            path.parent.mkdir(parents=True)
+            path.write_text(f"# Setup\n{FENCED}\n{PAGE}\n", encoding="utf-8")
+            docs = Docs(Path(folder), "Org", [{"name": "Demo", "branch": "main"}])
+        ai = ShowInput()
+        await write_answer(ai, "How do I set up Demo?", docs.find("How do I set up Demo?"))
+        self.assertIn(FENCED, ai.sent)
+        self.assertIn(PAGE, ai.sent)
+
+
+if __name__ == "__main__":
+    unittest.main()

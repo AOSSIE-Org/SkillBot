@@ -125,11 +125,24 @@ def words(text: str) -> list[str]:
     return [w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in found]
 
 
+# Code comes first, so nothing inside it is taken for markup: <your-name> in a command is not a tag.
+MARKUP = re.compile(r"""
+    (?P<code>
+        # a code block, also in a list or a quote, up to its closing fence
+        ^(?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*(?P<fence>`{3,}(?=[^`\n]*$)|~{3,})
+        .*?(?:^[ \t>]*(?P=fence)[`~]*[ \t]*$|\Z)
+        # inline code, within one paragraph
+      | (?<!`)(?P<ticks>`+)(?!`)(?:(?!\n\s*\n).)+?(?<!`)(?P=ticks)(?!`)
+    )
+  | <!--.*?-->
+  | \[?!\[[^\]]*\]\([^)]*\)(?:\]\([^)]*\))?       # an image, also inside a link
+  | </?[a-zA-Z][a-zA-Z0-9-]*(?=[\s/>])[^>\n]*>    # a tag, but not a link like <https://example.org>
+""", re.DOTALL | re.MULTILINE | re.VERBOSE)
+
+
 def clean(markdown: str) -> str:
-    """Drop comments, images and HTML tags, which cost the model space and tell it nothing."""
-    markdown = re.sub(r"<!--.*?-->", "", markdown, flags=re.DOTALL)
-    markdown = re.sub(r"\[?!\[[^\]]*\]\([^)]*\)(\]\([^)]*\))?", "", markdown)
-    markdown = re.sub(r"</?[a-zA-Z][^>\n]*>", "", markdown)
+    """Drop comments, images and HTML tags, which cost the model space and tell it nothing. Code stays."""
+    markdown = MARKUP.sub(lambda found: found["code"] or "", markdown)
     return re.sub(r"\n\s*\n+", "\n\n", markdown).strip()
 
 

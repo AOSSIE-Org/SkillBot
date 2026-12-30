@@ -29,6 +29,18 @@ class AIProblem(FriendlyError):
     """The AI can't answer anything until the person using the app does something, or for a while."""
 
 
+def _source_link(part: Part) -> str:
+    label = f"{part.repo} {part.file}"
+    url = part.url
+    if part.lines:
+        first, last = part.lines
+        label += f" L{first}" if first == last else f" L{first}–{last}"
+        url += f"?plain=1#L{first}"
+        if first != last:
+            url += f"-L{last}"
+    return f"[{label}](<{url}>)"
+
+
 async def write_answer(ai, question: str, parts: list[Part]) -> str:
     if not parts:
         return NOT_FOUND
@@ -36,7 +48,15 @@ async def write_answer(ai, question: str, parts: list[Part]) -> str:
     answer = (await ai.chat(RULES, f"Project docs:\n\n{docs}\n\nQuestion: {question}")).strip()
     if not answer or NOT_FOUND[:35] in answer:
         return NOT_FOUND
-    sources = list(dict.fromkeys(f"[{p.repo} {p.file}](<{p.url}>)" for p in parts))[:2]
+    # Keep the highest-ranked passage from each of the first two distinct files.
+    sources = []
+    seen = set()
+    for part in parts:
+        if part.url not in seen:
+            seen.add(part.url)
+            sources.append(_source_link(part))
+            if len(sources) == 2:
+                break
     footer = "\n-# From: " + " · ".join(sources)
     room = 1500 - len(footer)
     if len(answer) > room:

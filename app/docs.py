@@ -3,8 +3,10 @@
 import asyncio
 import math
 import re
+from array import array
 from collections import Counter
 from dataclasses import dataclass
+from itertools import repeat
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -115,6 +117,7 @@ class Part:
     file: str
     text: str
     url: str
+    lines: tuple[int, int] | None = None
 
 
 def words(text: str) -> list[str]:
@@ -123,19 +126,48 @@ def words(text: str) -> list[str]:
     return [w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in found]
 
 
+def _clean_with_lines(markdown: str) -> tuple[str, array]:
+    """Carry original line numbers through the same deletions as the document text."""
+    lines = array("I")
+    for number, line in enumerate(markdown.split("\n"), 1):
+        lines.extend(repeat(number, len(line) + 1))
+    lines.pop()  # No newline after the final split element.
+
+    # Keep the first and last newline of a blank-line run, deleting only its interior.
+    for pattern in (r"(?s)<!--.*?-->", r"\[?!\[[^\]]*\]\([^)]*\)(\]\([^)]*\))?",
+                    r"</?[a-zA-Z][^>\n]*>", r"(?<=\n)\s+(?=\n)"):
+        pieces = []
+        kept = array("I")
+        pos = 0
+        for match in re.finditer(pattern, markdown):
+            pieces.append(markdown[pos:match.start()])
+            kept.extend(lines[pos:match.start()])
+            pos = match.end()
+        if pos:
+            pieces.append(markdown[pos:])
+            kept.extend(lines[pos:])
+            markdown, lines = "".join(pieces), kept
+
+    start = len(markdown) - len(markdown.lstrip())
+    text = markdown.strip()
+    return text, lines[start:start + len(text)]
+
+
 def clean(markdown: str) -> str:
-    """Drop comments, images and HTML tags, which cost the model space and tell it nothing."""
-    markdown = re.sub(r"<!--.*?-->", "", markdown, flags=re.DOTALL)
-    markdown = re.sub(r"\[?!\[[^\]]*\]\([^)]*\)(\]\([^)]*\))?", "", markdown)
-    markdown = re.sub(r"</?[a-zA-Z][^>\n]*>", "", markdown)
-    return re.sub(r"\n\s*\n+", "\n\n", markdown).strip()
+    """Remove markup and extra whitespace before indexing."""
+    return _clean_with_lines(markdown)[0]
 
 
 def split(markdown: str) -> list[str]:
-    """Split at headings (not at # comments inside code), keeping parts under CHUNK_CHARS."""
+    """Return the same passage text used by the search index."""
+    return _split_cleaned(clean(markdown))
+
+
+def _split_cleaned(text: str) -> list[str]:
+    """Split at headings outside code, keeping parts under CHUNK_CHARS."""
     parts, current, in_code = [], "", False
 
-    for line in clean(markdown).splitlines(keepends=True):
+    for line in text.splitlines(keepends=True):
         if line.lstrip().startswith("```"):
             in_code = not in_code
 
@@ -179,7 +211,15 @@ class Docs:
                 if path.is_file():
                     url = f"https://github.com/{owner}/{repo['name']}/blob/{repo['branch']}/{name}"
                     text = path.read_text(encoding="utf-8", errors="replace")
-                    self.parts += [Part(repo["name"], name, part, url) for part in split(text)]
+                    cleaned, lines = _clean_with_lines(text)
+                    offset = 0
+                    for part in _split_cleaned(cleaned):
+                        # Advance by position, even if the same passage appears more than once.
+                        start = offset + len(part) - len(part.lstrip())
+                        end = offset + len(part.rstrip())
+                        span = (lines[start], lines[end - 1]) if start < end else None
+                        self.parts.append(Part(repo["name"], name, part, url, span))
+                        offset += len(part)
         self.counts = [Counter(words(p.text)) for p in self.parts]
         self.lengths = [sum(c.values()) for c in self.counts]
         self.average = sum(self.lengths) / len(self.lengths) if self.parts else 1

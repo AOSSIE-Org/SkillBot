@@ -32,7 +32,7 @@ At startup and once a day, it copies the docs you listed from each repository in
 * **Clarifying Questions**: Asks a focused follow-up when a question is ambiguous, before answering.
 * **Fully Local Inference**: Uses a local Ollama model (such as `llama3.2` or `qwen2.5:7b`). No contributor data leaves the machine and there are no API costs.
 * **Question Queue**: Answers questions one at a time, in order. The queue is saved to disk, so a restart loses nothing, and questions posted while the bot was offline (in the channel or its threads) are added when it starts.
-* **Gap Log**: Questions it couldn't route to a repository, or found no docs for, are appended to `gap_log.json`, a plain JSON file maintainers can read to see which docs are missing.
+* **Gap Log**: Questions it couldn't route to a repository, or found no docs for, are appended one line at a time to `gap_log.jsonl` (JSON Lines), a plain file maintainers can read to see which docs are missing without slowing down the bot.
 
 ---
 
@@ -139,7 +139,8 @@ On startup the bot copies the docs into `repos/`, then answers questions in the 
 
 ### Keeping it useful
 
-* **Read `gap_log.json`.** It lists questions the bot couldn't route or had no docs for, which tells you which docs to write next, or which keyword to add to `repo_metadata.py`.
+* **Read `gap_log.jsonl`.** It lists questions the bot couldn't route or had no docs for, one JSON object per line, which tells you which docs to write next, or which keyword to add to `repo_metadata.py`.
+* **Upgrading from `gap_log.json`:** On startup (or the first time a gap is logged), the bot converts any existing `gap_log.json` array into `gap_log.jsonl` and keeps the original as `gap_log.json.migrated`, so no entries are lost. The migration can be re-run safely: entries already in `gap_log.jsonl` are not duplicated. For technical details, see [DEVELOPMENT.md](./DEVELOPMENT.md).
 * **Get updates** by pulling from the Skill Bot repository you made your copy from: `git remote add upstream https://github.com/AOSSIE-Org/SkillBot.git` (once), then `git pull upstream self-hosted`. `repos/` is not tracked by git, so updates never touch your docs. If `repo_metadata.py` conflicts, keep your version.
 
 ---

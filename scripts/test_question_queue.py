@@ -120,7 +120,7 @@ async def bot_run(server, folder, process, ollama=None):
         patch.object(bot, "client", server.client),
         patch.object(bot, "DISCORD_CHANNEL_ID_INT", CHANNEL_ID),
         patch.object(bot, "question_queue", QuestionQueue(folder / "queue_state.json")),
-        patch.object(bot, "GAP_LOG_PATH", folder / "gap_log.json"),
+        patch.object(bot, "GAP_LOG_PATH", folder / "gap_log.jsonl"),
         patch.object(bot, "initial_sync_done", ready),
         patch.object(bot, "wait_for_ollama", ollama or AsyncMock()),
         patch.object(bot, "process_message", process),
@@ -156,8 +156,10 @@ def refused(status=403):
 
 
 def gap_reasons(folder):
-    path = folder / "gap_log.json"
-    return [e["reason"] for e in json.loads(path.read_text(encoding="utf-8"))] if path.exists() else []
+    path = folder / "gap_log.jsonl"
+    if not path.exists():
+        return []
+    return [json.loads(line)["reason"] for line in path.read_text(encoding="utf-8").splitlines() if line]
 
 
 async def section_1_missed_while_offline(folder):
@@ -297,7 +299,7 @@ async def section_4_model_failure_reaches_queue(folder):
         question.content = text
         with (
             patch.object(bot, "client", server.client),
-            patch.object(bot, "GAP_LOG_PATH", folder / "gap_log.json"),
+            patch.object(bot, "GAP_LOG_PATH", folder / "gap_log.jsonl"),
             patch.object(bot, "get_available_repos", return_value=["Demo"]),
             patch.object(bot, "_resolve_repo", AsyncMock(return_value=(repo, "Query Keywords", None))),
             patch.object(bot, "_build_conversation_context", AsyncMock(return_value=text)),

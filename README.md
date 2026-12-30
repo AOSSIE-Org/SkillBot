@@ -31,8 +31,8 @@
 
 "How do I set this up?" "Where do I start?" New contributors ask, and your maintainers answer, again and again.
 
-With SkillBot they type `/ask` and get the answer right there in Discord. It comes from your GitHub organization's own
-docs, with links to where it was found.
+**SkillBot is a free, open-source Discord bot for open-source projects.** People type `/ask` and get the answer right
+there in Discord. It comes from the README and docs in your own GitHub repositories, with links to where it was found.
 
 <div align="center">
 <picture>
@@ -126,6 +126,13 @@ also runs every day, and the others every week.
 
 Nothing. SkillBot is free, and so is the AI that runs on your own computer. If you choose OpenRouter instead, you pay
 them for what you use.
+</details>
+
+<details>
+<summary><b>Do I need a server or a Discord bot token?</b></summary>
+<br>
+
+No. SkillBot runs on the computer you already have. You click **Add to Discord**, pick your Discord server and approve.
 </details>
 
 <details>

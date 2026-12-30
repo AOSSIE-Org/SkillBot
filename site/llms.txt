@@ -1,0 +1,25 @@
+# SkillBot
+
+> SkillBot is a free, open-source Discord bot for open-source projects. When someone types `/ask` in a Discord server, it answers from the README and docs in the project's GitHub repositories, and links to the files the answer came from.
+
+- For: open-source maintainers who keep getting the same questions on Discord, and have no budget for a support tool or a server.
+- Cost: free. The AI can run on the maintainer's own computer (Llama 3.2, with Ollama). Or it can be Gemini, GPT, Claude and others through OpenRouter, which is paid to OpenRouter by use.
+- Runs on: Linux (Ubuntu 22.04, Debian 12 and newer, Fedora, openSUSE, Arch and others, on 64-bit Intel and AMD computers). Windows 10 and 11 are coming through the Microsoft Store.
+- Setup: add it to Discord, choose the GitHub projects, choose the AI. There are no tokens or API keys to copy.
+- Reads: the public README.md, CONTRIBUTING.md, SETUP.md and FAQ.md of the chosen projects, and README.md, setup.md and installation.md in their docs folder.
+- Doesn't read: other Discord messages. It only gets what people type with `/ask`.
+- License: GPL-3.0. Made by AOSSIE, an open-source community.
+
+An older version, which people host themselves with their own Discord bot token and a `.env` file, is on the `self-hosted` branch. Descriptions that mention skill files or a log of knowledge gaps are about that version.
+
+## Start here
+
+- [Website](https://aossie-org.github.io/SkillBot/): what SkillBot does, with real answers and a setup video
+- [README](https://github.com/AOSSIE-Org/SkillBot/blob/main/README.md): install, set up and choose an AI
+- [Newest release](https://github.com/AOSSIE-Org/SkillBot/releases/latest): downloads for Linux
+
+## More
+
+- [Privacy](https://github.com/AOSSIE-Org/SkillBot/blob/main/PRIVACY.md): what is read, where it goes and what is kept
+- [Development](https://github.com/AOSSIE-Org/SkillBot/blob/main/DEVELOPMENT.md): how it works, and how to build it
+- [Contributing](https://github.com/AOSSIE-Org/SkillBot/blob/main/CONTRIBUTING.md): how to help

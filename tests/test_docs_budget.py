@@ -54,3 +54,21 @@ class DocsBudgetTests(unittest.TestCase):
             self.assertEqual(docs.find("dependencies")[0].repo, "Demo")
             for query in ("how do i use webutilities?", "how do i use web utility?", "WebUtilities"):
                 self.assertEqual(docs.find(query)[0].repo, "WebUtilities", query)
+
+    def test_ie_singular_and_ies_plural_match_without_duplicating_tokens(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for repo_name, text in (
+                ("Genies", "# Genies\nGenies and selfies are available."),
+                ("Rookies", "# Rookie\nA rookie guide and brownie recipe."),
+            ):
+                path = Path(folder) / "Org" / repo_name / "README.md"
+                path.parent.mkdir(parents=True)
+                path.write_text(text, encoding="utf-8")
+            docs = Docs(
+                Path(folder),
+                "Org",
+                [{"name": "Genies", "branch": "main"}, {"name": "Rookies", "branch": "main"}],
+            )
+            self.assertEqual(docs.find("genie")[0].repo, "Genies")
+            self.assertEqual(docs.find("selfie")[0].repo, "Genies")
+            self.assertEqual(docs.find("rookies")[0].repo, "Rookies")

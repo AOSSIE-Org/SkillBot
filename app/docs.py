@@ -181,6 +181,15 @@ def split(markdown: str) -> list[str]:
     return parts
 
 
+def _word_variants(word: str) -> tuple[str, ...]:
+    """Return -ie / -y stem equivalents so -ies plurals match either singular form."""
+    if len(word) > 3 and word.endswith("ie") and word[-3] not in "aeiou":
+        return (word, word[:-2] + "y")
+    if len(word) > 2 and word.endswith("y") and word[-2] not in "aeiou":
+        return (word, word[:-1] + "ie")
+    return (word,)
+
+
 class Docs:
     def __init__(self, folder: Path, owner: str, repos: list[dict]):
         self.parts: list[Part] = []
@@ -203,7 +212,8 @@ class Docs:
         question = question.translate(FULLWIDTH_ASCII)
         question = re.sub(r"(?<=[a-zA-Z0-9])\u200b+(?=[a-zA-Z0-9])", "", question)
         asked_words = words(question)
-        asked = set(asked_words)
+        asked = {variant for w in asked_words for variant in _word_variants(w)}
+        asked_groups = {frozenset(_word_variants(w)) for w in asked_words}
         joined = "".join(re.findall(r"[a-z0-9]+", question.lower()))
         joined_norm = "".join(asked_words)
         named = {repo for repo, name in self.names.items()
@@ -216,10 +226,15 @@ class Docs:
         ranked = []
         for i, count in enumerate(self.counts):
             score = 0.0
-            for word in asked & count.keys():
-                rarity = math.log(1 + (len(self.parts) - self.seen_in[word] + 0.5) / (self.seen_in[word] + 0.5))
-                score += rarity * count[word] * 2.2 / (
-                    count[word] + 1.2 * (0.25 + 0.75 * self.lengths[i] / self.average))
+            for variants in asked_groups:
+                matched = [w for w in variants if w in count]
+                if not matched:
+                    continue
+                term_count = sum(count[w] for w in matched)
+                doc_freq = max(self.seen_in[w] for w in matched)
+                rarity = math.log(1 + (len(self.parts) - doc_freq + 0.5) / (doc_freq + 0.5))
+                score += rarity * term_count * 2.2 / (
+                    term_count + 1.2 * (0.25 + 0.75 * self.lengths[i] / self.average))
             if self.parts[i].repo in named:
                 score = (score + 1) * 3
             if score:

@@ -31,7 +31,7 @@ class Buttons:
             return {"error": "Something went wrong. Please try again."}
 
     def state(self) -> dict:
-        return {**self._service.snapshot(), "can_close": sys.platform == "win32"}  # see windows.py
+        return {**self._service.snapshot(), "can_close": sys.platform in ("win32", "linux")}  # see windows.py and linux.py
 
     def set_autostart(self, on: bool) -> dict:
         return self._run(self._service.set_autostart(bool(on)))

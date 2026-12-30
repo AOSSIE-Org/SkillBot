@@ -1,8 +1,8 @@
 """Run the app: python -m app
 
---background  start without showing the window (what Windows runs when the person signs in)
---quit        close the running app (what the installer runs before an update)
---remove      close it and delete everything it saved (what the uninstaller runs)
+--background  start without showing the window (what the system runs when the person signs in)
+--quit        close the running app (what the Windows installer runs before an update)
+--remove      close it and delete everything it saved (what the Windows uninstaller runs)
 """
 
 import logging
@@ -31,19 +31,28 @@ def start_log() -> None:
 
 def main() -> None:
     background, only_one = "--background" in sys.argv, None
-    if sys.platform == "win32":
-        from .windows import Desktop, OnlyOne
+    if sys.platform in ("win32", "linux"):
+        if sys.platform == "win32":
+            from .windows import Desktop, OnlyOne
+        else:
+            from .linux import Desktop, OnlyOne, prepare
         only_one = OnlyOne(app_name())
         if "--quit" in sys.argv or "--remove" in sys.argv:
-            only_one.close_running()
-            if "--remove" in sys.argv:
+            closed, linux = only_one.close_running(), sys.platform == "linux"
+            if "--remove" in sys.argv:  # nobody would see these messages in Windows' uninstaller
+                if linux and not closed:
+                    sys.exit("SkillBot is still running, so nothing was removed. Quit it, then try again.")
                 autostart.turn(False)
-                remove_everything()
+                if not remove_everything() and linux:
+                    sys.exit("SkillBot's keys may still be in your password store, because it can't be reached. "
+                             "Unlock it, then try again.")
             return
         if not only_one.claim():
             if not background:
                 only_one.tell("open")
             return
+        if sys.platform == "linux":
+            prepare()
 
     start_log()
     if msstore.family():
@@ -57,7 +66,7 @@ def main() -> None:
         window.events.before_show += lambda: (only_one.listen("open", desktop.open),
                                               only_one.listen("quit", desktop.quit))
     # A fixed folder, so a shutdown doesn't leave a new temporary one behind each time.
-    webview.start(icon=str(ICON), storage_path=str(home() / "window"))
+    webview.start(gui="qt" if sys.platform == "linux" else None, icon=str(ICON), storage_path=str(home() / "window"))
 
 
 if __name__ == "__main__":

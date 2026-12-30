@@ -181,7 +181,7 @@ class Docs:
                 if path.is_file():
                     url = f"https://github.com/{owner}/{repo['name']}/blob/{repo['branch']}/{name}"
                     text = path.read_text(encoding="utf-8", errors="replace")
-                    self.parts += [Part(repo["name"], name, part, url) for part in split(text)]
+                    self.parts += [Part(repo["name"], name, part.strip("\n"), url) for part in split(text) if part.strip()]
         self.counts = [Counter(words(p.text)) for p in self.parts]
         self.lengths = [sum(c.values()) for c in self.counts]
         self.average = sum(self.lengths) / len(self.lengths) if self.parts else 1

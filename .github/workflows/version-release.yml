@@ -1,123 +1,42 @@
+# Publishes a new version on GitHub when the file VERSION changes on main. See step 5 in DEVELOPMENT.md.
 name: Version Release
 
 on:
   push:
-    branches:
-      - main
-    paths:
-      - 'VERSION'
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch: # to try again after a problem
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
-    if: ${{ github.repository_owner == 'AOSSIE-Org' }}
+  linux:
+    name: Linux
+    if: ${{ github.repository_owner == 'AOSSIE-Org' && github.ref == 'refs/heads/main' }}
+    uses: ./.github/workflows/linux-app.yml
+    with:
+      relay: https://skillbot.up.railway.app # built into the app, so it can't change without a new version
+
+  publish:
+    name: Publish
+    needs: linux # and only if it worked on every kind of Linux
     runs-on: ubuntu-latest
-    
+    timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-
-      - name: Read VERSION file
-        id: get_version
-        run: |
-          VERSION=$(cat VERSION | tr -d '[:space:]')
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "Version detected: $VERSION"
-
-      - name: Validate VERSION format
-        run: |
-          VERSION="${{ steps.get_version.outputs.version }}"
-          if ! [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Error: VERSION must follow semantic versioning (e.g., 1.0.0)"
-            exit 1
-          fi
-          echo "✓ Version format is valid: $VERSION"
-
-      - name: Check if tag already exists
-        run: |
-          VERSION="${{ steps.get_version.outputs.version }}"
-          if git show-ref --tags --verify --quiet "refs/tags/v$VERSION"; then
-            echo "Error: Tag v$VERSION already exists"
-            exit 1
-          fi
-          echo "✓ Tag v$VERSION does not exist yet"
-
-      - name: Create and push tag
-        run: |
-          VERSION="${{ steps.get_version.outputs.version }}"
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag -a "v$VERSION" -m "Release version $VERSION"
-          git push origin "v$VERSION"
-          echo "✓ Created and pushed tag v$VERSION"
-
-      - name: Find and Publish Draft Release
-        id: publish_release
-        uses: actions/github-script@v9
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          script: |
-            const version = 'v${{ steps.get_version.outputs.version }}';
-            
-            // Get all releases
-            const { data: releases } = await github.rest.repos.listReleases({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-            });
-            
-            // Find the draft release
-            const draftRelease = releases.find(release => release.draft === true);
-            
-            if (draftRelease) {
-              console.log(`Found draft release: ${draftRelease.name}`);
-              
-              // Update and publish the draft release
-              await github.rest.repos.updateRelease({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                release_id: draftRelease.id,
-                tag_name: version,
-                name: version,
-                draft: false,
-              });
-              
-              console.log(`✓ Published draft release as ${version}`);
-              core.setOutput('released', 'true');
-            } else {
-              console.log('⚠️ No draft release found. Please ensure release-drafter has created a draft release first.');
-              core.setOutput('released', 'false');
-              core.setFailed('No draft release found to publish');
-              
-              //Uncomment below to auto-create release if no draft exists but also check release-drafter config first(why not working)
-              // await github.rest.repos.createRelease({
-              //   owner: context.repo.owner,
-              //   repo: context.repo.repo,
-              //   tag_name: version,
-              //   name: version,
-              //   body: `## Release ${version}\n\nThis release was automatically created when the VERSION file was updated.`,
-              //   draft: false,
-              //   prerelease: false,
-              // });
-            }
-
-      - name: Release Summary
+          name: SkillBot for Linux
+          path: dist
+      - name: Publish the release
         run: |
-          echo "### Release Summary" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "- **Version:** v${{ steps.get_version.outputs.version }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Tag Created:** ✓" >> $GITHUB_STEP_SUMMARY
-          if [ "${{ steps.publish_release.outputs.released }}" = "true" ]; then
-            echo "- **GitHub Release:** ✓" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "- **GitHub Release:** ✗ (no draft found)" >> $GITHUB_STEP_SUMMARY
-          fi
-          echo "" >> $GITHUB_STEP_SUMMARY
-          if [ "${{ steps.publish_release.outputs.released }}" = "true" ]; then
-            echo "Release completed successfully!" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "Release failed - no draft release was found to publish" >> $GITHUB_STEP_SUMMARY
-          fi
+          version=$(tr -d '[:space:]' < VERSION)
+          gh release create "v$version" dist/SkillBot.deb dist/SkillBot.rpm dist/SkillBot.AppImage \
+            --target "$GITHUB_SHA" --title "SkillBot $version" --notes-file installer/release.md
+        env:
+          GH_TOKEN: ${{ github.token }}

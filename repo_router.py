@@ -149,15 +149,53 @@ def _keyword_hit(text: str, keyword: str) -> bool:
     return re.search(rf"\b{re.escape(keyword)}\b", text) is not None
 
 
+# Character limits, not token counts. Leave space for the question, history and answer.
+CONTEXT_FILE_CHARS = 2000
+CONTEXT_TOTAL_CHARS = 8000
+TRUNCATION_MARKER = "\n... (truncated)"
+
+
+def _read_excerpt(path: Path, limit: int) -> str | None:
+    """Read one extra character to distinguish an exact fit from a truncated file."""
+    with path.open(encoding="utf-8") as stream:
+        text = stream.read(limit + 1)
+    if len(text) <= limit:
+        return text
+    if limit <= len(TRUNCATION_MARKER):
+        return None  # No room for both content and a complete marker.
+    return text[:limit - len(TRUNCATION_MARKER)] + TRUNCATION_MARKER
+
+
 def load_repo_context(repo_name: str, query: str = "") -> str:
-    """Dynamically load context: ALWAYS load operational-data.md and architecture.md,
-    and dynamically load specific instruction/core files based on user query intent."""
-    context_parts = []
+    """Load baseline and intent-selected docs within a shared character budget."""
     repo_path = get_repo_path(repo_name)
     if not repo_path:
         return ""
 
-    context_parts.append(f"=== REPOSITORY: {repo_name} ===")
+    header = f"=== REPOSITORY: {repo_name} ==="
+    if len(header) >= CONTEXT_TOTAL_CHARS:
+        return header[:max(0, CONTEXT_TOTAL_CHARS)]
+    context_parts = [header]
+    remaining = CONTEXT_TOTAL_CHARS - len(header)
+
+    def add(path: Path, label: str, kind: str = "", *, allowance: int | None = None) -> int:
+        """Append a labelled excerpt and return its content cost for sub-budgets."""
+        nonlocal remaining
+        prefix = f"\n\n{label}\n"
+        limit = min(CONTEXT_FILE_CHARS, remaining - len(prefix))
+        if limit <= 0:
+            return 0
+        try:
+            excerpt = _read_excerpt(path, limit)
+        except (OSError, UnicodeError) as exc:
+            logger.error("Error reading %s%s: %s", kind, path, exc)
+            return 0
+        if excerpt is None or (allowance is not None and len(excerpt) > allowance):
+            return 0  # A shorter, lower-ranked file may still fit.
+        context_parts.append(prefix + excerpt)
+        remaining -= len(prefix) + len(excerpt)
+        return len(excerpt)
+
     q = query.lower()
 
     agent_dir = repo_path / ".agent"
@@ -165,20 +203,12 @@ def load_repo_context(repo_name: str, query: str = "") -> str:
         # 1. ALWAYS LOAD: Operational Data (.agent/info/operational-data.md)
         ops_md = agent_dir / "info" / "operational-data.md"
         if ops_md.exists():
-            try:
-                with open(ops_md, "r", encoding="utf-8") as f:
-                    context_parts.append(f"--- Operational Data (.agent/info/operational-data.md) ---\n{f.read()}")
-            except Exception as e:
-                logger.error(f"Error reading operational data file {ops_md}: {e}")
+            add(ops_md, "--- Operational Data (.agent/info/operational-data.md) ---", "operational data file ")
 
         # 2. ALWAYS LOAD: Core Architecture (.agent/core/architecture.md)
         arch_md = agent_dir / "core" / "architecture.md"
         if arch_md.exists():
-            try:
-                with open(arch_md, "r", encoding="utf-8") as f:
-                    context_parts.append(f"--- Core Architecture (.agent/core/architecture.md) ---\n{f.read()}")
-            except Exception as e:
-                logger.error(f"Error reading architecture file {arch_md}: {e}")
+            add(arch_md, "--- Core Architecture (.agent/core/architecture.md) ---", "architecture file ")
 
         # 3. DYNAMIC INTENT DETECTION: Core Files (code-mapping, edge-cases, examples)
         core_dir = agent_dir / "core"
@@ -204,11 +234,7 @@ def load_repo_context(repo_name: str, query: str = "") -> str:
 
                 if should_load:
                     rel_path = core_file.relative_to(repo_path)
-                    try:
-                        with open(core_file, "r", encoding="utf-8") as f:
-                            context_parts.append(f"--- Core Context ({rel_path}) ---\n{f.read()}")
-                    except Exception as e:
-                        logger.error(f"Error reading core file {core_file}: {e}")
+                    add(core_file, f"--- Core Context ({rel_path}) ---", "core file ")
 
         # 4. DYNAMIC INTENT DETECTION: Instructions (.agent/instructions/*.md)
         inst_dir = agent_dir / "instructions"
@@ -235,11 +261,7 @@ def load_repo_context(repo_name: str, query: str = "") -> str:
 
                 if should_load:
                     rel_path = md_file.relative_to(repo_path)
-                    try:
-                        with open(md_file, "r", encoding="utf-8") as f:
-                            context_parts.append(f"--- Instruction ({rel_path}) ---\n{f.read()}")
-                    except Exception as e:
-                        logger.error(f"Error reading instruction file {md_file}: {e}")
+                    add(md_file, f"--- Instruction ({rel_path}) ---", "instruction file ")
 
     # 5. DYNAMIC INTENT DETECTION: Local Skills (skills/**/SKILL.md)
     skills_dir = repo_path / "skills"
@@ -247,42 +269,29 @@ def load_repo_context(repo_name: str, query: str = "") -> str:
         for skill_file in sorted(skills_dir.rglob("**/SKILL.md")):
             skill_name = skill_file.parent.name.lower()
             if not q or _keyword_hit(q, skill_name):
-                try:
-                    with open(skill_file, "r", encoding="utf-8") as f:
-                        context_parts.append(
-                            f"--- Local Skill ({skill_file.parent.name}) ---\n{f.read()}"
-                        )
-                except Exception as e:
-                    logger.error(f"Error reading {skill_file}: {e}")
+                add(skill_file, f"--- Local Skill ({skill_file.parent.name}) ---")
 
     # 6. DYNAMIC INTENT DETECTION: README.md
     readme_keywords = ["readme", "overview", "about", "description", "what is", "how", "help"]
     if not q or any(_keyword_hit(q, kw) for kw in readme_keywords):
         readme_md = repo_path / "README.md"
         if readme_md.exists():
-            try:
-                with open(readme_md, "r", encoding="utf-8") as f:
-                    content = f.read()
-                    excerpt = content[:2000] + ("\n... (truncated)" if len(content) > 2000 else "")
-                    context_parts.append(f"--- README.md ---\n{excerpt}")
-            except Exception as e:
-                logger.error(f"Error reading {readme_md}: {e}")
+            add(readme_md, "--- README.md ---")
 
     # 7. DYNAMIC INTENT DETECTION: Other docs listed in repo_metadata.py "docs"
-    if q:
-        context_parts.extend(_load_other_docs(repo_path, q))
+    if q and remaining > 0:
+        allowance = OTHER_DOCS_BUDGET
+        for rel, doc in _ranked_other_docs(repo_path, q):
+            allowance -= add(doc, f"--- Doc ({rel}) ---", allowance=allowance)
+            if allowance <= 0 or remaining <= 0:
+                break
 
     # 8. FALLBACK: nothing matched, but the repository was named; its README is the best overview.
     readme_md = repo_path / "README.md"
     if len(context_parts) == 1 and readme_md.exists():
-        try:
-            content = readme_md.read_text(encoding="utf-8")
-            excerpt = content[:2000] + ("\n... (truncated)" if len(content) > 2000 else "")
-            context_parts.append(f"{README_FALLBACK_LABEL}\n{excerpt}")
-        except Exception as e:
-            logger.error(f"Error reading {readme_md}: {e}")
+        add(readme_md, README_FALLBACK_LABEL)
 
-    return "\n\n".join(context_parts)
+    return "".join(context_parts)
 
 
 README_FALLBACK_LABEL = "--- README.md (fallback: no doc matched the question) ---"
@@ -292,7 +301,6 @@ README_FALLBACK_LABEL = "--- README.md (fallback: no doc matched the question) -
 # only sent when the question is about them, and under a fixed budget: a long "docs" list
 # must never flood the local model's context.
 OTHER_DOCS_BUDGET = 4000
-OTHER_DOC_EXCERPT = 2000
 # (words that mark a doc's topic in its file or folder name, question keywords for that topic)
 DOC_TOPICS = [
     (("setup", "install", "getting", "quickstart", "develop"),
@@ -330,7 +338,7 @@ def _doc_score(name: str, q: str) -> int:
     return score
 
 
-def _load_other_docs(repo_path: Path, q: str) -> list[str]:
+def _ranked_other_docs(repo_path: Path, q: str) -> list[tuple[str, Path]]:
     candidates = []
     for doc in repo_path.rglob("*.md"):
         rel = doc.relative_to(repo_path).as_posix()
@@ -342,19 +350,7 @@ def _load_other_docs(repo_path: Path, q: str) -> list[str]:
             score += sum(1 for part in Path(rel).parent.parts if _keyword_hit(q, part.lower()))
             candidates.append((-score, rel, doc))
 
-    parts, used = [], 0
-    for _, rel, doc in sorted(candidates):  # best match first
-        try:
-            content = doc.read_text(encoding="utf-8")
-        except Exception as e:
-            logger.error(f"Error reading {doc}: {e}")
-            continue
-        excerpt = content[:OTHER_DOC_EXCERPT] + ("\n... (truncated)" if len(content) > OTHER_DOC_EXCERPT else "")
-        if used + len(excerpt) > OTHER_DOCS_BUDGET:
-            continue  # a smaller, lower-ranked doc may still fit
-        parts.append(f"--- Doc ({rel}) ---\n{excerpt}")
-        used += len(excerpt)
-    return parts
+    return [(rel, doc) for _, rel, doc in sorted(candidates)]
 
 
 def _normalize_host(host: str) -> str:

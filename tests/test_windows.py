@@ -9,8 +9,10 @@ import tempfile
 import threading
 import unittest
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock, Mock, patch
 
 from app import autostart, config, msstore
@@ -186,8 +188,8 @@ class WindowsTests(unittest.TestCase):
         """Ignore other Store packages (such as Microsoft Store Python), while keeping SkillBot's identity."""
         self.addCleanup(msstore.family.cache_clear)
 
-        def fake_api(returned: str):
-            def call(length_ref, buf) -> int:
+        def fake_api(returned: str) -> Callable[[Any, Any], int]:
+            def call(length_ref: Any, buf: Any) -> int:
                 value = returned + "\0"
                 if buf is None:
                     length_ref._obj.value = len(value)

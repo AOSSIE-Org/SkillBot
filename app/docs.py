@@ -205,7 +205,8 @@ class Docs:
         self.lengths = [sum(c.values()) for c in self.counts]
         self.average = sum(self.lengths) / len(self.lengths) if self.parts else 1
         self.seen_in = Counter(w for c in self.counts for w in c)
-        self.names = {p.repo: name_words(p.repo) for p in self.parts}
+        # Canonical tokens for name concatenation; normalized tokens (with aliases) for set matching.
+        self.names = {p.repo: (name_words(p.repo), words(p.repo)) for p in self.parts}
 
     def find(self, question: str, max_chars: int = 7000) -> list[Part]:
         """The parts that best match a question (BM25), preferring a repository it names."""
@@ -214,10 +215,11 @@ class Docs:
         question = re.sub(r"(?<=[a-zA-Z0-9])\u200b+(?=[a-zA-Z0-9])", "", question)
         asked = set(words(question))
         joined = "".join(re.findall(r"[a-z0-9]+", question.lower()))
-        named = {repo for repo, name in self.names.items()
-                 if name and (set(name) <= asked or (len("".join(name)) > 5 and "".join(name) in joined))}
+        named = {repo for repo, (canonical, normalized) in self.names.items()
+                 if canonical and (set(normalized) <= asked or
+                                   (len("".join(canonical)) > 5 and "".join(canonical) in joined))}
         # "Social Share Button" names SocialShareButton, not a shorter repository called Social.
-        named = {r for r in named if not any(set(self.names[r]) < set(self.names[o]) for o in named)}
+        named = {r for r in named if not any(set(self.names[r][1]) < set(self.names[o][1]) for o in named)}
 
         ranked = []
         for i, count in enumerate(self.counts):

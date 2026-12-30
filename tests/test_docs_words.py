@@ -36,10 +36,11 @@ class WordsTests(unittest.TestCase):
         self.assertEqual(words("series"), ["serie"])
         self.assertEqual(words("ties"), ["tie"])
 
-    def test_repo_name_concatenation_is_not_changed_by_aliases(self) -> None:
-        """A lowercase repository name still selects its docs when the README omits it."""
+    def test_repo_name_matching_uses_canonical_concatenation_and_normalized_sets(self) -> None:
+        """Both concatenated and reordered plural queries still select the repository."""
         docs = self.make_docs("OpenLibraries", "# Getting started\nInstall the package.")
         self.assertEqual([p.repo for p in docs.find("openlibraries")], ["OpenLibraries"])
+        self.assertEqual([p.repo for p in docs.find("libraries open")], ["OpenLibraries"])
 
 
 if __name__ == "__main__":

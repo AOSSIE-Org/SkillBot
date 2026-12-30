@@ -1017,6 +1017,32 @@ class DocsTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(docs.find(question)[0].repo, "SocialShareButton", question)
             self.assertEqual(docs.find("zzz qqq"), [])
 
+    def test_pasted_search_terms_match_plain_text(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "Org" / "Tools" / "README.md"
+            path.parent.mkdir(parents=True)
+            path.write_text("# Local\nInstall Ollama.\n# Cloud\nConnect OpenRouter.", encoding="utf-8")
+            docs = Docs(Path(folder), "Org", [{"name": "Tools", "branch": "main"}])
+            for plain, pasted in (("Ollama", "Ｏｌｌａｍａ"), ("OpenRouter", "Open\u200bRouter"),
+                                  ("Ollama", "Oll\u200bama")):
+                with self.subTest(pasted=pasted):
+                    expected = docs.find(plain)
+                    self.assertTrue(expected)
+                    self.assertEqual(docs.find(pasted), expected)
+
+    def test_pasted_repository_name_keeps_its_ranking_boost(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            repos = []
+            for name in ("Other", "Dev-Tools"):
+                path = Path(folder) / "Org" / name / "README.md"
+                path.parent.mkdir(parents=True)
+                path.write_text("Install the package.", encoding="utf-8")
+                repos.append({"name": name, "branch": "main"})
+            docs = Docs(Path(folder), "Org", repos)
+            self.assertEqual(docs.find("ＤｅｖＴｏｏｌｓ install")[0].repo, "Dev-Tools")
+            self.assertEqual(docs.find("ｄｅｖｔｏｏｌｓ install")[0].repo, "Dev-Tools")
+            self.assertEqual(docs.find("Dev-Tools install")[0].repo, "Dev-Tools")
+
     async def test_answer_limits(self):
         class Long:
             async def chat(self, *_):

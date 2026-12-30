@@ -2,7 +2,9 @@
 
 import asyncio
 import math
+import os
 import re
+import tempfile
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,7 +12,8 @@ from urllib.parse import urlparse
 
 import aiohttp
 
-DOC_FILES = ["README.md", "CONTRIBUTING.md", "SETUP.md", "FAQ.md",
+DOC_FILES = ["README.md", "Readme.md", "readme.md", "CONTRIBUTING.md", "contributing.md",
+             "SETUP.md", "FAQ.md", ".github/CONTRIBUTING.md",
              "docs/README.md", "docs/setup.md", "docs/installation.md"]
 MAX_FILE_BYTES = 200_000
 CHUNK_CHARS = 1200
@@ -80,13 +83,11 @@ async def copy_docs(session: aiohttp.ClientSession, owner: str, repos: list[dict
     limit = asyncio.Semaphore(8)
     done = 0
 
-    async def copy_file(repo: dict, name: str) -> bool:
-        path = folder / owner / repo["name"] / name
+    async def copy_file(repo: dict, name: str) -> bytes | bool | None:
         async with limit:
             try:
                 async with session.get(f"{raw}/{owner}/{repo['name']}/{repo['branch']}/{name}") as response:
                     if response.status == 404:
-                        path.unlink(missing_ok=True)
                         return False
                     response.raise_for_status()
                     content = bytearray()
@@ -95,14 +96,55 @@ async def copy_docs(session: aiohttp.ClientSession, owner: str, repos: list[dict
                         if len(content) > MAX_FILE_BYTES:
                             break
             except (aiohttp.ClientError, TimeoutError):
-                return path.exists()  # keep the previous copy after a network problem
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(content[:MAX_FILE_BYTES])
-            return True
+                return None  # keep the previous copy after a network problem
+            return bytes(content[:MAX_FILE_BYTES])
+
+    def cache_key(path: Path) -> str:
+        return os.path.normcase(os.path.abspath(path))
+
+    def remove_cached_variants(repo: dict, names: list[str]) -> None:
+        removed = set()
+        for name in names:
+            path = folder / owner / repo["name"] / name
+            key = cache_key(path)
+            if key not in removed:
+                path.unlink(missing_ok=True)
+                removed.add(key)
+
+    def save_file(repo: dict, name: str, content: bytes, names: list[str]) -> None:
+        path = folder / owner / repo["name"] / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".skillbot-", delete=False) as file:
+                file.write(content)
+                temporary = Path(file.name)
+            # Removing case aliases before the rename also replaces the directory-entry spelling on Windows.
+            remove_cached_variants(repo, names)
+            os.replace(temporary, path)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+
+    async def copy_group(repo: dict, names: list[str]) -> int:
+        for name in names:
+            result = await copy_file(repo, name)
+            if isinstance(result, bytes):
+                save_file(repo, name, result, names)
+                return 1
+            if result is None:
+                return int(any((folder / owner / repo["name"] / candidate).is_file() for candidate in names))
+
+        # Only confirmed 404s remove cached variants; transient failures leave them intact.
+        remove_cached_variants(repo, names)
+        return 0
 
     async def copy_repo(repo: dict) -> int:
         nonlocal done
-        results = await asyncio.gather(*(copy_file(repo, name) for name in DOC_FILES))
+        groups = {}
+        for name in DOC_FILES:
+            groups.setdefault(os.path.normcase(name), []).append(name)
+        results = await asyncio.gather(*(copy_group(repo, names) for names in groups.values()))
         done += 1
         progress(done, len(repos))
         return sum(results)
@@ -176,12 +218,27 @@ class Docs:
     def __init__(self, folder: Path, owner: str, repos: list[dict]):
         self.parts: list[Part] = []
         for repo in repos:
+            repo_folder = folder / owner / repo["name"]
+            paths = repo_folder.rglob("*") if repo_folder.is_dir() else ()
+            cached = {}
+            for path in paths:
+                if not path.is_file():
+                    continue
+                name = path.relative_to(repo_folder).as_posix()
+                if name in DOC_FILES:
+                    cached[name] = path
+            seen_groups = set()
             for name in DOC_FILES:
-                path = folder / owner / repo["name"] / name
-                if path.is_file():
-                    url = f"https://github.com/{owner}/{repo['name']}/blob/{repo['branch']}/{name}"
-                    text = path.read_text(encoding="utf-8", errors="replace")
-                    self.parts += [Part(repo["name"], name, part.strip("\n"), url) for part in split(text) if part.strip()]
+                group = os.path.normcase(name)
+                if group in seen_groups or name not in cached:
+                    continue
+                seen_groups.add(group)
+                path = cached[name]
+                actual_name = path.relative_to(repo_folder).as_posix()
+                url = f"https://github.com/{owner}/{repo['name']}/blob/{repo['branch']}/{actual_name}"
+                text = path.read_text(encoding="utf-8", errors="replace")
+                self.parts += [Part(repo["name"], actual_name, part.strip("\n"), url)
+                               for part in split(text) if part.strip()]
         self.counts = [Counter(words(p.text)) for p in self.parts]
         self.lengths = [sum(c.values()) for c in self.counts]
         self.average = sum(self.lengths) / len(self.lengths) if self.parts else 1

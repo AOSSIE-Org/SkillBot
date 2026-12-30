@@ -19,6 +19,7 @@ NAME = re.compile(r"[A-Za-z0-9_.-]{1,100}")
 FULLWIDTH_ASCII = {ord("！") + i: ord("!") + i for i in range(94)}
 STOP_WORDS = set("a an and are as at be by can do does for from how i in is it me my of on or please "
                  "should tell that the this to use we what when where which who why will with you your".split())
+IE_NOUN_PLURALS = frozenset({"brownies", "calories", "cookies", "movies", "series", "species", "zombies"})
 
 
 class FriendlyError(Exception):
@@ -124,10 +125,10 @@ def words(text: str) -> list[str]:
     found = [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOP_WORDS and len(w) > 1]
     tokens = []
     for w in found:
-        if len(w) > 3 and w.endswith("s") and not w.endswith("ss"):
+        if len(w) > 4 and w.endswith("ies") and w[-4] not in "aeiou" and w not in IE_NOUN_PLURALS:
+            tokens.append(w[:-3] + "y")
+        elif len(w) > 3 and w.endswith("s") and not w.endswith("ss"):
             tokens.append(w[:-1])
-            if len(w) > 4 and w.endswith("ies") and w[-4] not in "aeiou":
-                tokens.append(w[:-3] + "y")
         else:
             tokens.append(w)
     return tokens
@@ -201,10 +202,14 @@ class Docs:
         # Use the same spelling for BM25 and repository matching. Keep visible separators.
         question = question.translate(FULLWIDTH_ASCII)
         question = re.sub(r"(?<=[a-zA-Z0-9])\u200b+(?=[a-zA-Z0-9])", "", question)
-        asked = set(words(question))
+        asked_words = words(question)
+        asked = set(asked_words)
         joined = "".join(re.findall(r"[a-z0-9]+", question.lower()))
+        joined_norm = "".join(asked_words)
         named = {repo for repo, name in self.names.items()
-                 if name and (set(name) <= asked or (len("".join(name)) > 5 and "".join(name) in joined))}
+                 if name and (set(name) <= asked
+                              or (len("".join(name)) > 5
+                                  and ("".join(name) in joined or "".join(name) in joined_norm)))}
         # "Social Share Button" names SocialShareButton, not a shorter repository called Social.
         named = {r for r in named if not any(set(self.names[r]) < set(self.names[o]) for o in named)}
 

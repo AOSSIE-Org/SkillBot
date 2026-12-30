@@ -33,11 +33,24 @@ class DocsBudgetTests(unittest.TestCase):
         self.assertEqual(docs.find("install", max_chars=8), [])
 
     def test_ies_plural_matches_singular_y_query(self):
-        self.assertIn("dependency", words("dependencies"))
-        self.assertIn("dependencie", words("dependencies"))
-        self.assertIn("category", words("categories"))
-        self.assertIn("cookie", words("cookies"))
-        docs = self.make_docs(["# Dependencies\nInstall project dependencies and categories."])
-        self.assertTrue(docs.find("dependency"))
-        self.assertTrue(docs.find("category"))
-        self.assertTrue(docs.find("dependencies"))
+        self.assertEqual(words("dependencies"), ["dependency"])
+        self.assertEqual(words("categories"), ["category"])
+        self.assertEqual(words("cookies"), ["cookie"])
+        with tempfile.TemporaryDirectory() as folder:
+            for repo_name, text in (
+                ("Demo", "# Dependencies\nInstall project dependencies and categories."),
+                ("WebUtilities", "# WebUtilities\nHelper functions for browser tasks."),
+            ):
+                path = Path(folder) / "Org" / repo_name / "README.md"
+                path.parent.mkdir(parents=True)
+                path.write_text(text, encoding="utf-8")
+            docs = Docs(
+                Path(folder),
+                "Org",
+                [{"name": "Demo", "branch": "main"}, {"name": "WebUtilities", "branch": "main"}],
+            )
+            self.assertEqual(docs.find("dependency")[0].repo, "Demo")
+            self.assertEqual(docs.find("category")[0].repo, "Demo")
+            self.assertEqual(docs.find("dependencies")[0].repo, "Demo")
+            for query in ("how do i use webutilities?", "how do i use web utility?", "WebUtilities"):
+                self.assertEqual(docs.find(query)[0].repo, "WebUtilities", query)

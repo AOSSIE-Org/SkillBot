@@ -119,9 +119,14 @@ class Part:
     url: str
 
 
-def words(text: str) -> list[str]:
-    text = re.sub(r"([a-z])([A-Z])", r"\1 \2", text)  # OrgExplorer -> Org Explorer
-    found = [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOP_WORDS and len(w) > 1]
+def words(text: str, *, keep_identifiers: bool = True) -> list[str]:
+    """Index CamelCase identifiers as both whole words and individual components."""
+    split_text = re.sub(r"([a-z])([A-Z])", r"\1 \2", text)  # OrgExplorer -> Org Explorer
+    tokens = re.findall(r"[a-z0-9]+", split_text.lower())
+    if keep_identifiers and split_text != text:
+        tokens.extend(token.lower() for token in re.findall(r"[a-zA-Z0-9]+", text)
+                      if re.search(r"[a-z][A-Z]", token))
+    found = [w for w in tokens if w not in STOP_WORDS and len(w) > 1]
     return [w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in found]
 
 
@@ -186,7 +191,8 @@ class Docs:
         self.lengths = [sum(c.values()) for c in self.counts]
         self.average = sum(self.lengths) / len(self.lengths) if self.parts else 1
         self.seen_in = Counter(w for c in self.counts for w in c)
-        self.names = {p.repo: words(p.repo) for p in self.parts}
+        # Repository matching joins the components itself for unspaced queries.
+        self.names = {p.repo: words(p.repo, keep_identifiers=False) for p in self.parts}
 
     def find(self, question: str, max_chars: int = 7000) -> list[Part]:
         """The parts that best match a question (BM25), preferring a repository it names."""

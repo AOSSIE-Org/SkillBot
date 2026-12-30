@@ -32,16 +32,27 @@ class SkillBotDiscord(discord.Client):
     async def setup_hook(self) -> None:
         await self.tree.sync()
 
+    
     async def on_ready(self) -> None:
         logger.info("Connected to Discord as %s in %d servers", self.user, len(self.guilds))
-        guild_ids = [row["guild_id"] for row in self.store.servers()]
-        for guild_id in guild_ids:
-            if any(g.id == guild_id for g in self.guilds):
+        for row in self.store.servers():
+            guild_id = row["guild_id"]
+            if not any(g.id == guild_id for g in self.guilds):
+                app_id = self.store.unlink_server(guild_id)
+                logger.info("Removed stale server %s (bot left while offline)", guild_id)
+                if app_id and getattr(self, "relay", None):
+                    await self.relay.send_server(app_id)
                 continue
-            app_id = self.store.unlink_server(guild_id)
-            logger.info("Removed stale server %s (bot left while offline)", guild_id)
-            if app_id and getattr(self, "relay", None):
-                await self.relay.send_server(app_id)
+
+            guild = self.get_guild(guild_id)
+            if guild is None:
+                continue
+            channel_id = row["channel_id"]
+            if channel_id and guild.get_channel(channel_id) is None:
+                self.store.set_channel(guild.id, None)
+                logger.info("Cleared stale channel %s in server %s (deleted while offline)", channel_id, guild.id)
+                if getattr(self, "relay", None):
+                    await self.relay.send_server(row["app_id"])
 
     async def ask(self, interaction: discord.Interaction, question: str) -> None:
         async def private(text: str) -> None:
@@ -53,6 +64,15 @@ class SkillBotDiscord(discord.Client):
         in_thread = isinstance(interaction.channel, discord.Thread)
         home = interaction.channel.parent_id if in_thread else interaction.channel_id
         if server["channel_id"] and home != server["channel_id"]:
+            guild = self.get_guild(interaction.guild_id)
+            if guild is not None and guild.get_channel(server["channel_id"]) is None:
+                self.store.set_channel(interaction.guild_id, None)
+                logger.info("Cleared stale channel %s in server %s", server["channel_id"], interaction.guild_id)
+                if getattr(self, "relay", None):
+                    await self.relay.send_server(server["app_id"])
+                return await private(
+                    "The configured channel was deleted, so it has been cleared. Please try `/ask` again."
+                )
             return await private(f"Please ask in <#{server['channel_id']}>.")
         can = interaction.app_permissions
         if not (can.view_channel and (can.send_messages_in_threads if in_thread else can.send_messages)):
@@ -110,3 +130,11 @@ class SkillBotDiscord(discord.Client):
         app_id = self.store.unlink_server(guild.id)
         if app_id:
             await self.relay.send_server(app_id)
+
+    async def on_guild_channel_delete(self, channel: discord.abc.GuildChannel) -> None:
+        server = self.store.server(channel.guild.id)
+        if server and server["channel_id"] == channel.id:
+            self.store.set_channel(channel.guild.id, None)
+            logger.info("Cleared deleted channel %s in server %s", channel.id, channel.guild.id)
+            if getattr(self, "relay", None):
+                await self.relay.send_server(server["app_id"])

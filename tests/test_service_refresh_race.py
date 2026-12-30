@@ -1,14 +1,27 @@
+"""Regression tests for overlapping documentation refreshes in Service."""
+
 import asyncio
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any, Callable
 from unittest.mock import patch
 
 from app.service import Service
 
 
+class FakeDocs(dict):
+    """Minimal Docs stand-in supporting both attribute and subscript access."""
+
+    parts: list[Any] = []
+
+
 class ServiceRefreshRaceTests(unittest.TestCase):
+    """Tests that stale documentation refreshes cannot overwrite newer selections."""
+
     def test_case_1_overlapping_use_repos_stale_finishes_last(self) -> None:
+        """Ensure an older use_repos() refresh cannot overwrite a newer selection or emit stale progress."""
+
         async def scenario() -> None:
             with tempfile.TemporaryDirectory() as tmp:
                 svc = Service(Path(tmp), "http://localhost:8000")
@@ -16,61 +29,98 @@ class ServiceRefreshRaceTests(unittest.TestCase):
 
                 started_first = asyncio.Event()
                 release_first = asyncio.Event()
+                finished_second = asyncio.Event()
+                progress_updates: list[dict[str, Any]] = []
                 call_count = 0
 
-                async def fake_copy_docs(session, owner, repos, folder, progress):
+                async def fake_copy_docs(
+                    session: Any,
+                    owner: str,
+                    repos: list[dict[str, str]],
+                    folder: Path,
+                    progress: Callable[[int, int], None],
+                ) -> list[str]:
                     nonlocal call_count
                     call_count += 1
                     repo_name = repos[0]["name"]
                     progress(0, len(repos))
                     if call_count == 1:
                         started_first.set()
-                        await release_first.wait()
+                        try:
+                            await release_first.wait()
+                        finally:
+                            if release_first.is_set():
+                                progress(99, 99)
                     progress(len(repos), len(repos))
+                    if call_count == 2:
+                        finished_second.set()
                     return [f"{repo_name}/README.md"]
 
-                def fake_docs(folder, owner, repos):
-                    return {"owner": owner, "repos": [r["name"] for r in repos]}
+                def fake_docs(folder: Path, owner: str, repos: list[dict[str, str]]) -> FakeDocs:
+                    return FakeDocs(owner=owner, repos=[r["name"] for r in repos])
+
+                orig_state = svc.state
+
+                class TrackingState(dict):
+                    """Records docs updates after a repository switch."""
+
+                    def __setitem__(self, key: str, value: Any) -> None:
+                        super().__setitem__(key, value)
+                        if key == "docs" and value is not None and svc.docs_version >= 2:
+                            progress_updates.append(value)
+
+                svc.state = TrackingState(orig_state)
 
                 with (
                     patch("app.service.copy_docs", side_effect=fake_copy_docs),
                     patch("app.service.Docs", side_effect=fake_docs),
                 ):
-                    task_old = asyncio.create_task(
-                        svc.use_repos("AOSSIE-Org", [{"name": "RepoOld", "branch": "main"}], None)
-                    )
+                    await svc.use_repos("AOSSIE-Org", [{"name": "RepoOld", "branch": "main"}], None)
                     await started_first.wait()
+                    old_task = svc.refreshing
 
-                    task_new = asyncio.create_task(
-                        svc.use_repos("AOSSIE-Org", [{"name": "RepoNew", "branch": "main"}], None)
-                    )
-                    await asyncio.sleep(0.05)
+                    await svc.use_repos("AOSSIE-Org", [{"name": "RepoNew", "branch": "main"}], None)
+                    await finished_second.wait()
+                    new_task = svc.refreshing
 
                     release_first.set()
-                    await asyncio.gather(task_old, task_new, return_exceptions=True)
-
-                    refreshing = getattr(svc, "refreshing", None)
-                    if refreshing is not None:
-                        await asyncio.gather(refreshing, return_exceptions=True)
-                    await asyncio.sleep(0.05)
+                    assert old_task is not None and new_task is not None
+                    await asyncio.gather(old_task, new_task, return_exceptions=True)
 
                     self.assertEqual(svc.docs["repos"], ["RepoNew"])
                     self.assertEqual(svc.state["docs"]["files"], ["RepoNew/README.md"])
+                    self.assertFalse(
+                        any(u.get("done") == 99 and u.get("total") == 99 for u in progress_updates),
+                        f"Stale progress update leaked into state: {progress_updates}",
+                    )
+                    self.assertFalse(
+                        any(u.get("files") == ["RepoOld/README.md"] for u in progress_updates),
+                        f"Stale result leaked into state: {progress_updates}",
+                    )
 
         asyncio.run(scenario())
 
-    def test_case_2_keep_docs_fresh_vs_use_repos(self) -> None:
+    def test_case_2_keep_docs_fresh_cancelled_without_blocking_use_repos(self) -> None:
+        """Ensure use_repos() cancels an obsolete keep_docs_fresh() copy without waiting for it."""
+
         async def scenario() -> None:
             with tempfile.TemporaryDirectory() as tmp:
                 svc = Service(Path(tmp), "http://localhost:8000")
                 svc.session = object()
+                svc.state["online"] = True
                 svc.config.save(owner="AOSSIE-Org", repos=[{"name": "RepoOld", "branch": "main"}])
 
                 started_fresh = asyncio.Event()
                 release_fresh = asyncio.Event()
                 call_count = 0
 
-                async def fake_copy_docs(session, owner, repos, folder, progress):
+                async def fake_copy_docs(
+                    session: Any,
+                    owner: str,
+                    repos: list[dict[str, str]],
+                    folder: Path,
+                    progress: Callable[[int, int], None],
+                ) -> list[str]:
                     nonlocal call_count
                     call_count += 1
                     repo_name = repos[0]["name"]
@@ -81,28 +131,27 @@ class ServiceRefreshRaceTests(unittest.TestCase):
                     progress(len(repos), len(repos))
                     return [f"{repo_name}/README.md"]
 
-                def fake_docs(folder, owner, repos):
-                    return {"owner": owner, "repos": [r["name"] for r in repos]}
+                def fake_docs(folder: Path, owner: str, repos: list[dict[str, str]]) -> FakeDocs:
+                    return FakeDocs(owner=owner, repos=[r["name"] for r in repos])
 
                 with (
                     patch("app.service.copy_docs", side_effect=fake_copy_docs),
                     patch("app.service.Docs", side_effect=fake_docs),
                 ):
-                    fresh_task = asyncio.create_task(svc.refresh_docs())
+                    fresh_loop = asyncio.create_task(svc.keep_docs_fresh())
                     await started_fresh.wait()
 
+                    # Switch repos while keep_docs_fresh()'s copy stays blocked.
                     await svc.use_repos("AOSSIE-Org", [{"name": "RepoNew", "branch": "main"}], None)
-                    await asyncio.sleep(0.05)
-
-                    release_fresh.set()
-                    await asyncio.gather(fresh_task, return_exceptions=True)
-                    refreshing = getattr(svc, "refreshing", None)
-                    if refreshing is not None:
-                        await asyncio.gather(refreshing, return_exceptions=True)
-                    await asyncio.sleep(0.05)
+                    assert svc.refreshing is not None
+                    await asyncio.wait_for(svc.refreshing, timeout=1.0)
 
                     self.assertEqual(svc.docs["repos"], ["RepoNew"])
                     self.assertEqual(svc.state["docs"]["files"], ["RepoNew/README.md"])
+
+                    fresh_loop.cancel()
+                    with self.assertRaises(asyncio.CancelledError):
+                        await fresh_loop
 
         asyncio.run(scenario())
 

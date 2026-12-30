@@ -3,7 +3,7 @@
 import asyncio
 import math
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
@@ -182,11 +182,25 @@ class Docs:
                     url = f"https://github.com/{owner}/{repo['name']}/blob/{repo['branch']}/{name}"
                     text = path.read_text(encoding="utf-8", errors="replace")
                     self.parts += [Part(repo["name"], name, part.strip("\n"), url) for part in split(text) if part.strip()]
-        self.counts = [Counter(words(p.text)) for p in self.parts]
-        self.lengths = [sum(c.values()) for c in self.counts]
+        # Invert the term counts once so a query can skip unrelated passages.
+        # Store one-off terms as a passage ID instead of allocating a dict per identifier.
+        self.postings: dict[str, int | dict[int, int]] = {}
+        self.by_repo: dict[str, list[int]] = defaultdict(list)
+        self.lengths: list[int] = []
+        for i, part in enumerate(self.parts):
+            terms = words(part.text)
+            self.lengths.append(len(terms))
+            self.by_repo[part.repo].append(i)
+            for word, frequency in Counter(terms).items():
+                previous = self.postings.get(word)
+                if previous is None:
+                    self.postings[word] = i if frequency == 1 else {i: frequency}
+                elif isinstance(previous, int):
+                    self.postings[word] = {previous: 1, i: frequency}
+                else:
+                    previous[i] = frequency
         self.average = sum(self.lengths) / len(self.lengths) if self.parts else 1
-        self.seen_in = Counter(w for c in self.counts for w in c)
-        self.names = {p.repo: words(p.repo) for p in self.parts}
+        self.names = {repo: words(repo) for repo in self.by_repo}
 
     def find(self, question: str, max_chars: int = 7000) -> list[Part]:
         """The parts that best match a question (BM25), preferring a repository it names."""
@@ -200,18 +214,24 @@ class Docs:
         # "Social Share Button" names SocialShareButton, not a shorter repository called Social.
         named = {r for r in named if not any(set(self.names[r]) < set(self.names[o]) for o in named)}
 
-        ranked = []
-        for i, count in enumerate(self.counts):
-            score = 0.0
-            for word in asked & count.keys():
-                rarity = math.log(1 + (len(self.parts) - self.seen_in[word] + 0.5) / (self.seen_in[word] + 0.5))
-                score += rarity * count[word] * 2.2 / (
-                    count[word] + 1.2 * (0.25 + 0.75 * self.lengths[i] / self.average))
-            if self.parts[i].repo in named:
-                score = (score + 1) * 3
-            if score:
-                ranked.append((-score, i))
+        scores: dict[int, float] = defaultdict(float)
+        for word in sorted(asked):
+            matches = self.postings.get(word)
+            if matches is None:
+                continue
+            if isinstance(matches, int):
+                matches = {matches: 1}
+            rarity = math.log(1 + (len(self.parts) - len(matches) + 0.5) / (len(matches) + 0.5))
+            for i, frequency in matches.items():
+                scores[i] += rarity * frequency * 2.2 / (
+                    frequency + 1.2 * (0.25 + 0.75 * self.lengths[i] / self.average))
 
+        # Naming a repository also selects passages with no matching words.
+        for repo in named:
+            for i in self.by_repo[repo]:
+                scores[i] = (scores[i] + 1) * 3
+
+        ranked = [(-score, i) for i, score in scores.items()]
         chosen, used = [], 0
         for _, i in sorted(ranked):
             if used + len(self.parts[i].text) <= max_chars:

@@ -842,6 +842,71 @@ class PostingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(send.call_args.kwargs["allowed_mentions"].to_dict(), {"parse": [], "users": [7]})
 
 
+class AskLimitTests(unittest.IsolatedAsyncioTestCase):
+    """Tests for per-guild /ask queue capacity and in-flight slot cleanup."""
+
+    async def test_concurrent_ask_calls_respect_max_waiting(self) -> None:
+        """Verify 60 concurrent /ask calls queue at most MAX_WAITING questions and clear reservations."""
+        store = Store()
+        self.addCleanup(store.db.close)
+        app_id = store.app_for_token(store.register_app())
+        store.link_server(900, app_id, "Test Server")
+        bot = SkillBotDiscord(store)
+
+        async def noop(*_args: Any) -> None:
+            pass
+
+        bot.relay = SimpleNamespace(online=lambda _: False, send_question=noop)
+        gate, entered = asyncio.Event(), 0
+        all_entered = asyncio.Event()
+
+        def make_interaction(user_id: int) -> SimpleNamespace:
+            async def send_message(*_args: Any, ephemeral: bool = False) -> SimpleNamespace:
+                nonlocal entered
+                if not ephemeral:
+                    entered += 1
+                    if entered == 20:
+                        all_entered.set()
+                    await gate.wait()
+                return SimpleNamespace(message_id=1000 + user_id)
+
+            return SimpleNamespace(
+                guild_id=900, channel_id=50, channel=SimpleNamespace(id=50),
+                user=SimpleNamespace(id=user_id),
+                app_permissions=discord.Permissions(view_channel=True, send_messages=True),
+                response=SimpleNamespace(send_message=send_message),
+            )
+
+        tasks = [asyncio.create_task(bot.ask(make_interaction(i), f"Question {i}?")) for i in range(60)]
+        await asyncio.wait_for(all_entered.wait(), timeout=5)
+        gate.set()
+        await asyncio.wait_for(asyncio.gather(*tasks), timeout=5)
+        self.assertEqual(len(store.waiting(900)), 20)
+        self.assertEqual(bot._pending, {})
+
+    async def test_failed_ask_send_releases_reserved_slot(self) -> None:
+        """Verify a failed Discord response frees the reserved per-guild slot."""
+        store = Store()
+        self.addCleanup(store.db.close)
+        app_id = store.app_for_token(store.register_app())
+        store.link_server(900, app_id, "Test Server")
+        bot = SkillBotDiscord(store)
+        bot.relay = SimpleNamespace(online=lambda _: False, send_question=lambda *_: asyncio.sleep(0))
+
+        async def fail_send(*_args: Any, **_kwargs: Any) -> SimpleNamespace:
+            raise RuntimeError("discord error")
+
+        interaction = SimpleNamespace(
+            guild_id=900, channel_id=50, channel=SimpleNamespace(id=50),
+            user=SimpleNamespace(id=1),
+            app_permissions=discord.Permissions(view_channel=True, send_messages=True),
+            response=SimpleNamespace(send_message=fail_send),
+        )
+        with self.assertRaises(RuntimeError):
+            await bot.ask(interaction, "Will fail?")
+        self.assertEqual(bot._pending, {})
+
+
 class ManageTests(unittest.TestCase):
     """The commands for whoever runs the relay, on a relay.db made by the first version."""
 

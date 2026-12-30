@@ -21,6 +21,7 @@ class SkillBotDiscord(discord.Client):
         super().__init__(intents=discord.Intents(guilds=True), allowed_mentions=NO_PINGS)
         self.store = store
         self.relay = None  # set in __main__.py
+        self._pending: dict[int, int] = {}  # in-flight /ask reservations per guild
         self.tree = app_commands.CommandTree(self)
 
         @self.tree.command(name="ask", description="Ask a question about this community's projects")
@@ -57,15 +58,25 @@ class SkillBotDiscord(discord.Client):
         can = interaction.app_permissions
         if not (can.view_channel and (can.send_messages_in_threads if in_thread else can.send_messages)):
             return await private("I'm not allowed to post in this channel.")
-        if len(self.store.waiting(interaction.guild_id)) >= MAX_WAITING:
+        guild_id = interaction.guild_id
+        pending = self._pending.get(guild_id, 0)
+        if len(self.store.waiting(guild_id)) + pending >= MAX_WAITING:
             return await private("A lot of questions are waiting right now. Please try again a little later.")
 
-        online = self.relay.online(server["app_id"])
-        status = ("*Reading the docs…*" if online else
-                  "*SkillBot is offline right now. Your question is saved and will be answered when it's back.*")
-        sent = await interaction.response.send_message(f"> {question}\n{status}")
-        row = self.store.add_question(
-            interaction.guild_id, interaction.channel_id, sent.message_id, interaction.user.id, question)
+        self._pending[guild_id] = pending + 1
+        try:
+            online = self.relay.online(server["app_id"])
+            status = ("*Reading the docs…*" if online else
+                      "*SkillBot is offline right now. Your question is saved and will be answered when it's back.*")
+            sent = await interaction.response.send_message(f"> {question}\n{status}")
+            row = self.store.add_question(
+                guild_id, interaction.channel_id, sent.message_id, interaction.user.id, question)
+        finally:
+            remaining = self._pending.get(guild_id, 1) - 1
+            if remaining > 0:
+                self._pending[guild_id] = remaining
+            else:
+                self._pending.pop(guild_id, None)
         await self.relay.send_question(server["app_id"], row)
 
     def channels(self, guild_id: int) -> list[dict]:

@@ -39,10 +39,9 @@ class ServiceRefreshRaceTests(unittest.TestCase):
                     repos: list[dict[str, str]],
                     folder: Path,
                     progress: Callable[[int, int], None],
-                ) -> list[str]:
+                ) -> int:
                     nonlocal call_count
                     call_count += 1
-                    repo_name = repos[0]["name"]
                     progress(0, len(repos))
                     if call_count == 1:
                         started_first.set()
@@ -54,7 +53,7 @@ class ServiceRefreshRaceTests(unittest.TestCase):
                     progress(len(repos), len(repos))
                     if call_count == 2:
                         finished_second.set()
-                    return [f"{repo_name}/README.md"]
+                    return len(repos)
 
                 def fake_docs(folder: Path, owner: str, repos: list[dict[str, str]]) -> FakeDocs:
                     return FakeDocs(owner=owner, repos=[r["name"] for r in repos])
@@ -88,13 +87,13 @@ class ServiceRefreshRaceTests(unittest.TestCase):
                     await asyncio.gather(old_task, new_task, return_exceptions=True)
 
                     self.assertEqual(svc.docs["repos"], ["RepoNew"])
-                    self.assertEqual(svc.state["docs"]["files"], ["RepoNew/README.md"])
+                    self.assertEqual(svc.state["docs"]["files"], 1)
                     self.assertFalse(
                         any(u.get("done") == 99 and u.get("total") == 99 for u in progress_updates),
                         f"Stale progress update leaked into state: {progress_updates}",
                     )
                     self.assertFalse(
-                        any(u.get("files") == ["RepoOld/README.md"] for u in progress_updates),
+                        any(u.get("done") == 1 and u.get("total") == 1 and u.get("files") == 1 for u in progress_updates[:-1]),
                         f"Stale result leaked into state: {progress_updates}",
                     )
 
@@ -120,16 +119,15 @@ class ServiceRefreshRaceTests(unittest.TestCase):
                     repos: list[dict[str, str]],
                     folder: Path,
                     progress: Callable[[int, int], None],
-                ) -> list[str]:
+                ) -> int:
                     nonlocal call_count
                     call_count += 1
-                    repo_name = repos[0]["name"]
                     progress(0, len(repos))
                     if call_count == 1:
                         started_fresh.set()
                         await release_fresh.wait()
                     progress(len(repos), len(repos))
-                    return [f"{repo_name}/README.md"]
+                    return len(repos)
 
                 def fake_docs(folder: Path, owner: str, repos: list[dict[str, str]]) -> FakeDocs:
                     return FakeDocs(owner=owner, repos=[r["name"] for r in repos])
@@ -147,7 +145,7 @@ class ServiceRefreshRaceTests(unittest.TestCase):
                     await asyncio.wait_for(svc.refreshing, timeout=1.0)
 
                     self.assertEqual(svc.docs["repos"], ["RepoNew"])
-                    self.assertEqual(svc.state["docs"]["files"], ["RepoNew/README.md"])
+                    self.assertEqual(svc.state["docs"]["files"], 1)
 
                     fresh_loop.cancel()
                     with self.assertRaises(asyncio.CancelledError):

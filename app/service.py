@@ -239,11 +239,19 @@ class Service:
                 self.state["answering"] = False
 
     # --- docs ---------------------------------------------------------------------------------
+    def _handle_refresh_done(self, task: asyncio.Task) -> None:
+        if task.cancelled():
+            return
+        exc = task.exception()
+        if exc is not None:
+            logger.exception("Background docs refresh failed", exc_info=exc)
+
     def start_refresh(self) -> asyncio.Task:
         """Cancel any in-flight docs refresh and start a new one."""
         if self.refreshing and not self.refreshing.done():
             self.refreshing.cancel()
         task = asyncio.create_task(self.refresh_docs())
+        task.add_done_callback(self._handle_refresh_done)
         self.refreshing = task
         return task
 
@@ -446,6 +454,10 @@ class Service:
         self.config.save(owner=owner, repos=[{"name": r["name"], "branch": r["branch"]} for r in repos])
         self.state["owner"] = owner
         self.docs_version += 1
-        if self.socket:
-            await self.socket.send_json({"type": "set_channel", "channel_id": channel_id})
-        self.start_refresh()
+        try:
+            if self.socket and not self.socket.closed:
+                await self.socket.send_json({"type": "set_channel", "channel_id": channel_id})
+        except ConnectionError:
+            logger.warning("Socket closed while sending repo update; continuing with refresh")
+        finally:
+            self.start_refresh()

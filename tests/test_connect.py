@@ -975,6 +975,51 @@ class DocsTests(unittest.IsolatedAsyncioTestCase):
     def test_split_ignores_comments_in_code(self):
         self.assertEqual(len(split("# One\n```sh\n# not a heading\nnpm i\n```\n# Two\ntext")), 2)
 
+    def test_split_ignores_headings_in_tilde_fences(self):
+        parts = split("~~~markdown\nIntroduction.\n\n~~~python\n# inside code\nprint('hello')\n~~~\n"
+                      "## Actual heading\nDescription.\n~~~")
+
+        self.assertEqual(len(parts), 2)
+        self.assertIn("# inside code", parts[0])
+        self.assertIn("## Actual heading", parts[1])
+
+    def test_split_keeps_backtick_fence_behaviour(self):
+        parts = split("```python\n# inside code\nprint('hello')\n```\n## Actual heading\nDescription")
+
+        self.assertEqual(len(parts), 2)
+        self.assertIn("# inside code", parts[0])
+        self.assertIn("## Actual heading", parts[1])
+
+    def test_split_ignores_mismatched_fence_markers(self):
+        parts = split("~~~python\n```\n# still inside code\n~~~\n## Actual heading\nDescription")
+
+        self.assertEqual(len(parts), 2)
+        self.assertIn("# still inside code", parts[0])
+        self.assertIn("## Actual heading", parts[1])
+
+    def test_split_requires_closing_fence_to_be_long_enough(self):
+        parts = split("````python\n```\n# still inside code\n````\n## Actual heading\nDescription")
+
+        self.assertEqual(len(parts), 2)
+        self.assertIn("# still inside code", parts[0])
+        self.assertIn("## Actual heading", parts[1])
+
+    def test_split_accepts_longer_closing_fence(self):
+        parts = split("~~~python\n# inside code\n~~~~\n## Actual heading\nDescription")
+
+        self.assertEqual(len(parts), 2)
+        self.assertIn("# inside code", parts[0])
+        self.assertIn("## Actual heading", parts[1])
+
+    def test_split_tracks_multiple_fence_blocks(self):
+        parts = split("```python\n# backtick code\n```\n## First heading\n~~~sh\n# tilde code\n~~~\n"
+                      "## Second heading\nText")
+
+        self.assertEqual(len(parts), 3)
+        self.assertIn("# backtick code", parts[0])
+        self.assertIn("# tilde code", parts[1])
+        self.assertIn("## Second heading", parts[2])
+
     def test_split_preserves_long_lines(self):
         content = "word " * 699 + "word"
         parts = split(content)

@@ -119,14 +119,14 @@ class Part:
     url: str
 
 
-def words(text: str) -> list[str]:
+def words(text: str, *, include_alternatives: bool = True) -> list[str]:
     text = re.sub(r"([a-z])([A-Z])", r"\1 \2", text)  # OrgExplorer -> Org Explorer
     found = [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOP_WORDS and len(w) > 1]
     result = []
     for w in found:
         normalized = w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
         result.append(normalized)
-        if w.endswith("ies"):
+        if include_alternatives and w.endswith("ies"):
             candidate = w[:-3] + "y"
             if candidate != normalized:
                 result.append(candidate)
@@ -194,7 +194,8 @@ class Docs:
         self.lengths = [sum(c.values()) for c in self.counts]
         self.average = sum(self.lengths) / len(self.lengths) if self.parts else 1
         self.seen_in = Counter(w for c in self.counts for w in c)
-        self.names = {p.repo: words(p.repo) for p in self.parts}
+        self.names = {p.repo: words(p.repo, include_alternatives=False) for p in self.parts}
+        self.name_keys = {p.repo: "".join(re.findall(r"[a-z0-9]+", p.repo.lower())) for p in self.parts}
 
     def find(self, question: str, max_chars: int = 7000) -> list[Part]:
         """The parts that best match a question (BM25), preferring a repository it names."""
@@ -204,7 +205,9 @@ class Docs:
         asked = set(words(question))
         joined = "".join(re.findall(r"[a-z0-9]+", question.lower()))
         named = {repo for repo, name in self.names.items()
-                 if name and (set(name) <= asked or (len("".join(name)) > 5 and "".join(name) in joined))}
+                 if name and (set(name) <= asked
+                              or (len("".join(name)) > 5 and "".join(name) in joined)
+                              or (len(self.name_keys[repo]) > 5 and self.name_keys[repo] in joined))}
         # "Social Share Button" names SocialShareButton, not a shorter repository called Social.
         named = {r for r in named if not any(set(self.names[r]) < set(self.names[o]) for o in named)}
 

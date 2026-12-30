@@ -25,7 +25,7 @@ from aiohttp import web
 from app import openrouter
 from app.ai import NOT_FOUND, write_answer
 from app.config import Config, Secrets, StoreProblem
-from app.docs import Docs, FriendlyError, Part, copy_docs, list_repos, parse_github, split
+from app.docs import Docs, FriendlyError, Part, copy_docs, list_repos, parse_github, split, words
 from app.service import Service
 from relay.__main__ import keep_running, manage, place, reserve
 from relay.discord_bot import SkillBotDiscord
@@ -961,6 +961,16 @@ class KeepRunningTests(unittest.IsolatedAsyncioTestCase):
 
 
 class DocsTests(unittest.IsolatedAsyncioTestCase):
+    def test_plural_search_candidates_preserve_repeated_tokens(self):
+        self.assertEqual(words("install install install"), ["install"] * 3)
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "Org" / "Demo" / "README.md"
+            path.parent.mkdir(parents=True)
+            path.write_text("A dependency belongs to a category.", encoding="utf-8")
+            docs = Docs(Path(folder), "Org", [{"name": "Demo", "branch": "main"}])
+            self.assertEqual(docs.find("dependencies categories")[0].repo, "Demo")
+
     def test_github_addresses(self):
         for text, expected in {
             "AOSSIE-Org": ("AOSSIE-Org", None), " github.com/AOSSIE-Org/ ": ("AOSSIE-Org", None),
@@ -1016,6 +1026,17 @@ class DocsTests(unittest.IsolatedAsyncioTestCase):
             for question in ("set up social share button?", "how to setup SocialShareButton", "social-share-button install"):
                 self.assertEqual(docs.find(question)[0].repo, "SocialShareButton", question)
             self.assertEqual(docs.find("zzz qqq"), [])
+
+    def test_unspaced_plural_repository_name_keeps_its_ranking_boost(self):
+        with tempfile.TemporaryDirectory() as folder:
+            repos = []
+            for name in ("Other", "DataLibraries"):
+                path = Path(folder) / "Org" / name / "README.md"
+                path.parent.mkdir(parents=True)
+                path.write_text("Install the package.", encoding="utf-8")
+                repos.append({"name": name, "branch": "main"})
+            docs = Docs(Path(folder), "Org", repos)
+            self.assertEqual(docs.find("datalibraries install")[0].repo, "DataLibraries")
 
     def test_pasted_search_terms_match_plain_text(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

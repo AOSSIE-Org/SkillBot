@@ -28,10 +28,10 @@ The tests run offline, with stand-ins for Discord, GitHub, Ollama and OpenRouter
 - `app/service.py` — the app's background work: the connection to the relay, docs, answers.
 - `app/docs.py` — copying docs from GitHub and finding the parts that fit a question.
 - `app/ai.py`, `app/openrouter.py` — writing answers with Ollama or OpenRouter.
-- `app/window.py`, `app/ui/index.html` — the window. `app/windows.py`, `app/autostart.py` — the icon by the
-  clock, one copy at a time, and starting with Windows.
+- `app/window.py`, `app/ui/index.html` — the window. `app/windows.py`, `app/linux.py`, `app/autostart.py` — the
+  icon by the clock, one copy at a time, and starting with the computer.
 - `app/msstore.py` — what is different in the version from the Microsoft Store.
-- `installer/` — builds the Windows installer and the Store package.
+- `installer/` — builds the Windows installer, the Store package and the Linux packages.
 
 ## Rules That Must Hold
 

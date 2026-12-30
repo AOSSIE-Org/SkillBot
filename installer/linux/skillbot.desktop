@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=SkillBot
+GenericName=Answers for your Discord server
+Comment=Answers questions on Discord from your projects' own docs
+Exec=skillbot
+Icon=skillbot
+Terminal=false
+Categories=Network;Chat;
+Keywords=discord;github;docs;ai;ollama;
+StartupWMClass=skillbot
+Actions=quit;
+
+[Desktop Action quit]
+Name=Quit
+Exec=skillbot --quit

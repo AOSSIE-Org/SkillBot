@@ -1,6 +1,8 @@
 // Change this to true once SkillBot can be installed from the Microsoft Store.
 const IN_STORE = false
 const STORE = 'https://apps.microsoft.com/detail/9NHLNSW0V32D'
+const LINUX = 'https://github.com/AOSSIE-Org/SkillBot/releases/latest/download/SkillBot'
+const RELEASE = 'https://github.com/AOSSIE-Org/SkillBot/releases/latest'
 const DISCORD = 'https://discord.gg/hjUhu33uAn'
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -16,15 +18,20 @@ function system() {
 }
 
 const os = system()
-const names = { mac: 'Mac', linux: 'Linux', chromebook: 'Chromebook' }
+const names = { mac: 'Mac', chromebook: 'Chromebook' }
 for (const box of document.querySelectorAll('[data-get]')) {
   const link = box.querySelector('a'), label = link.querySelector('span'), note = box.querySelector('.note')
   if (names[os]) {
     label.textContent = `Coming soon for ${names[os]}`
-    note.textContent = "SkillBot is for Windows 10 and 11 first. Join our Discord to hear when it's ready for you."
+    note.textContent = "SkillBot is for Windows and Linux first. Join our Discord to hear when it's ready for you."
+  } else if (os === 'linux') {
+    link.href = `${LINUX}.deb`
+    link.classList.add('ready')
+    label.textContent = 'Download for Linux'
+    note.innerHTML = `Free. This is the .deb for Ubuntu, Debian and Mint. There's an <a href="${LINUX}.rpm">.rpm</a> for Fedora and openSUSE, and an <a href="${LINUX}.AppImage">AppImage</a> for the others.`
   } else if (os === 'phone') {
     label.textContent = 'Send to my computer'
-    note.textContent = 'SkillBot runs on a computer with Windows 10 or 11.'
+    note.textContent = 'SkillBot runs on a computer with Windows or Linux.'
     link.href = location.href
     link.addEventListener('click', async event => {
       event.preventDefault()
@@ -37,7 +44,7 @@ for (const box of document.querySelectorAll('[data-get]')) {
     link.href = STORE
     link.classList.add('ready')
     label.textContent = os ? 'Get it for Windows' : 'Get it from the Microsoft Store'
-    note.textContent = 'Free, from the Microsoft Store. For Windows 10 and 11.'
+    note.innerHTML = `Free, from the Microsoft Store. For Windows 10 and 11. <a href="${RELEASE}">Get it for Linux</a>`
   } else link.href = DISCORD
 }
 document.querySelector(`[data-os="${os}"]`)?.classList.add('yours')

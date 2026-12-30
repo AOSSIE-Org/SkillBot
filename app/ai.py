@@ -96,6 +96,8 @@ class Ollama:
         return Path(found) if found else None
 
     def start(self) -> None:
+        if any(Path("/etc/systemd/system").glob("*.wants/ollama.service")):
+            return  # Linux starts it. A second one would be in its way, and wouldn't find its models.
         path = self.installed()
         if path.name == "ollama app.exe":
             command = [str(path), "hidden"]  # without opening Ollama's own window

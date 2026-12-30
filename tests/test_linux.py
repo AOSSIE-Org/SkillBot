@@ -1,0 +1,139 @@
+"""Tests for automatic start, one copy at a time and closing the window on Linux. They use their own
+folders, so they never touch an installed SkillBot."""
+
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, Mock, patch
+
+from app import autostart, config
+from app.ai import Ollama
+from app.service import Service
+
+
+@unittest.skipUnless(sys.platform == "linux", "Linux only")
+class LinuxTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.use(patch.dict(os.environ, SKILLBOT_HOME=str(self.folder / "SkillBot"),
+                            XDG_CONFIG_HOME=str(self.folder / "config"), XDG_RUNTIME_DIR=str(self.folder)))
+        os.environ.pop("APPIMAGE", None)
+
+    def use(self, place):
+        self.addCleanup(place.stop)
+        return place.start()
+
+    def installed(self):
+        self.use(patch.object(sys, "frozen", True, create=True))
+
+    def test_autostart_begins_when_setup_is_finished_and_stays_off_when_turned_off(self):
+        self.installed()
+        service = Service(self.folder, "http://localhost", secrets={})
+        service.start_with_computer()
+        self.assertFalse(autostart.is_on())  # setup isn't finished
+        service.config.save(owner="Org")
+        service.choose_ai("ollama")
+        self.assertTrue(autostart.is_on())
+        self.assertIn(f'Exec="{sys.executable}" --background\n', autostart._file().read_text())
+        autostart.turn(False)
+        service.config.save(autostart=False)
+        service.start_with_computer()  # what the next start does
+        self.assertFalse(autostart.is_on())
+
+    def test_autostart_respects_the_switch_in_the_desktops_own_settings(self):
+        self.installed()
+        for line in ("Hidden=true", "X-GNOME-Autostart-enabled=false"):
+            autostart.turn(True)
+            with autostart._file().open("a") as file:
+                file.write(line + "\n")
+            self.assertFalse(autostart.is_on())
+            autostart.register()  # the next start of the app leaves it off
+            self.assertFalse(autostart.is_on())
+            autostart.turn(True)  # the switch in SkillBot turns it on again
+            self.assertTrue(autostart.is_on())
+
+    def test_autostart_starts_the_appimage_and_follows_it_when_it_is_moved(self):
+        self.installed()
+        for place in ("/home/a/My Apps/SkillBot.AppImage", "/home/a/SkillBot.AppImage"):
+            with patch.dict(os.environ, APPIMAGE=place):  # not the folder it is unpacked in, which changes
+                autostart.register()
+            self.assertIn(f'TryExec={place}\nExec="{place}" --background\n', autostart._file().read_text())
+
+    def test_unusual_folder_names_cannot_change_the_command(self):
+        entry = autostart._entry('/a"b`c$d\\e%f')
+        self.assertIn(r'Exec="/a\\"b\\`c\\$d\\\\e%%f" --background' + "\n", entry)
+
+    def test_running_from_source_never_starts_automatically(self):
+        self.assertIsNone(autostart.is_on())
+        autostart.register()
+        autostart.turn(True)
+        self.assertFalse(autostart._file().exists())
+
+    def test_a_second_copy_opens_or_closes_the_first(self):
+        from app.linux import OnlyOne
+        first, opened = OnlyOne("SkillBot test"), threading.Event()
+        self.assertTrue(first.claim())
+        code = ("from app.linux import OnlyOne; o = OnlyOne('SkillBot test'); "
+                "print(o.claim()); o.tell('open'); print(o.close_running(300))")
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.stdout.split(), ["False", "False"], result.stderr)  # the first is still there
+        first.listen("open", opened.set)  # it asked before anyone listened, and that still counts
+        self.assertTrue(opened.wait(2))
+
+    def test_the_place_is_free_again_after_a_crash(self):
+        from app.linux import OnlyOne
+        code = "import os; from app.linux import OnlyOne; print(OnlyOne('SkillBot test').claim(), flush=True); os._exit(1)"
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.stdout.strip(), "True", result.stderr)
+        self.assertTrue(OnlyOne("SkillBot test").claim())
+
+    def closing(self, set_up=True, quitting=False):
+        from app.linux import Desktop
+        service = Service(self.folder, "http://localhost", secrets={})
+        service.config.save(**({"owner": "Org", "ai": "ollama"} if set_up else {}))
+        desktop = Desktop(MagicMock(), service)
+        desktop.quitting, desktop._say = quitting, Mock()
+        return desktop._closing(), desktop._closing(), desktop.window.hide.called, desktop._say.call_count
+
+    def test_closing_the_window(self):
+        self.assertEqual(self.closing(), (False, False, True, 1))  # hidden, and explained only once
+        self.assertEqual(self.closing(quitting=True), (True, True, False, 0))
+
+    def test_closing_before_setup_is_finished_really_closes(self):
+        self.assertEqual(self.closing(set_up=False), (True, True, False, 0))
+
+    def test_programs_we_start_use_the_systems_libraries(self):
+        from app.linux import own_libraries_only_for_us
+        self.installed()
+        for before, after in (({}, None), ({"LD_LIBRARY_PATH_ORIG": "/theirs"}, "/theirs")):
+            with patch.dict(os.environ, {"LD_LIBRARY_PATH": "/opt/skillbot", **before}):
+                own_libraries_only_for_us()
+                self.assertEqual(os.environ.get("LD_LIBRARY_PATH"), after)
+                self.assertNotIn("LD_LIBRARY_PATH_ORIG", os.environ)
+
+    def test_ollama_is_left_to_the_system_when_the_system_starts_it(self):
+        with patch.object(Path, "glob", return_value=[Path("ollama.service")]), patch("subprocess.Popen") as start:
+            Ollama(None).start()
+        start.assert_not_called()
+
+    def test_removing_deletes_what_skillbot_saved(self):
+        self.installed()
+        autostart.register()
+        (config.home() / "docs").mkdir(parents=True)
+        (config.home() / "holiday.jpg").write_text("x")
+        with patch("app.config.keyring") as store:
+            autostart.turn(False)
+            config.remove_everything()
+        self.assertEqual([c.args[1] for c in store.delete_password.call_args_list], ["relay", "openrouter"])
+        self.assertEqual([p.name for p in config.home().iterdir()], ["holiday.jpg"])
+        self.assertFalse(autostart._file().exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

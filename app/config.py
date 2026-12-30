@@ -50,13 +50,15 @@ def home() -> Path:
 
 class StoreProblem(FriendlyError):
     def __init__(self):
-        super().__init__("This computer's password store isn't available, so SkillBot can't keep its connection "
-                         "safely. Restart the computer, then try again.")
+        super().__init__(
+            "This computer's password store isn't available, so SkillBot can't keep its connection safely. "
+            + ("Unlock it, or install GNOME Keyring or KWallet and sign in again." if sys.platform == "linux"
+               else "Restart the computer, then try again."))
 
 
 class Secrets:
-    """Keys kept in the system's own credential store (Windows Credential Manager, Mac Keychain), or
-    encrypted in the app's folder if it came from the Microsoft Store (see msstore.py):
+    """Keys kept in the system's own credential store (Windows Credential Manager, Mac Keychain, GNOME
+    Keyring or KWallet), or encrypted in the app's folder if it came from the Microsoft Store (see msstore.py):
     "relay" is this app's key for the relay, "openrouter" the one for OpenRouter.
 
     Windows' own errors are not KeyringErrors, so every kind is caught here. Only their type is

@@ -1,26 +1,37 @@
-"""Build the Windows app: python installer/build.py --relay https://relay.example.org [--store]
+"""Build the app for the system this runs on: python installer/build.py --relay https://relay.example.org [--store]
 
-The result is dist/SkillBot-Setup.exe, or with --store the package for the Microsoft Store,
+On Windows the result is dist/SkillBot-Setup.exe, or with --store the package for the Microsoft Store,
 dist/SkillBot.msix. Needs the packages in requirements-build.txt, and Inno Setup 6
 (winget install JRSoftware.InnoSetup) or, for the Store, the Windows SDK
 (winget install Microsoft.WindowsSDK.10.0.26100).
+
+On Linux the results are dist/SkillBot.deb, .rpm and .AppImage. Needs the packages in requirements-build.txt
+and squashfs-tools. They work on systems at least as new as the one they are built on.
 """
 
 import argparse
+import hashlib
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 from urllib.parse import urlparse
+from urllib.request import urlopen
 from xml.sax.saxutils import escape
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from app import VERSION  # noqa: E402
 
-BUILD, DIST, STORE = ROOT / "build", ROOT / "dist", ROOT / "installer/store"
+BUILD, DIST, STORE, LINUX = ROOT / "build", ROOT / "dist", ROOT / "installer/store", ROOT / "installer/linux"
+# What makes the Linux packages: nFPM for .deb and .rpm, and the small program every AppImage starts with.
+NFPM = ("https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_Linux_x86_64.tar.gz",
+        "494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15")
+APPIMAGE = ("https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64", "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d")
 DETAILS = """VSVersionInfo(ffi=FixedFileInfo(filevers={numbers}, prodvers={numbers}), kids=[
   StringFileInfo([StringTable("040904B0", [
     StringStruct("CompanyName", "SkillBot"), StringStruct("FileDescription", "SkillBot"),
@@ -51,11 +62,14 @@ def build_app(relay: str) -> None:
     (BUILD / "relay_url.txt").write_text(relay, encoding="utf-8")
     numbers = tuple(int(n) for n in VERSION.split(".")) + (0,)
     (BUILD / "details.txt").write_text(DETAILS.format(numbers=numbers, version=VERSION), encoding="utf-8")
+    options = ["--icon", str(ROOT / "app/ui/skillbot.ico"), "--version-file", str(BUILD / "details.txt"),
+               "--collect-all", "winrt"]
+    if sys.platform == "linux":
+        options = ["--strip", "--exclude-module", "PyQt6.QtQml"]  # it brings all of Qt: 3D, sound, sensors...
     subprocess.run([
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--log-level", "WARN", "--windowed", "--name", "SkillBot",
-        "--paths", str(ROOT), "--icon", str(ROOT / "app/ui/skillbot.ico"), "--version-file", str(BUILD / "details.txt"),
+        "--paths", str(ROOT), *options,
         "--add-data", f"{ROOT / 'app/ui'}{os.pathsep}app/ui", "--add-data", f"{BUILD / 'relay_url.txt'}{os.pathsep}app",
-        "--collect-all", "winrt",
         "--specpath", str(BUILD), "--workpath", str(BUILD), "--distpath", str(DIST), str(ROOT / "installer/start.py"),
     ], check=True, cwd=ROOT)
 
@@ -109,6 +123,47 @@ def build_store_package(version: str = VERSION) -> Path:
     return package
 
 
+def leave_out_unused() -> None:
+    """Most of the window's engine is for things SkillBot's page doesn't do."""
+    qt = DIST / "SkillBot/_internal/PyQt6/Qt6"
+    for file in [*(qt / "translations").rglob("*.*"), *(qt / "resources").glob("*devtools*"),
+                 *(qt / "plugins/platformthemes").glob("*gtk*")]:
+        if file.name != "en-US.pak":
+            file.unlink()
+
+
+def fetch(address: str, sha256: str) -> bytes:
+    with urlopen(address, timeout=60) as reply:
+        data = reply.read()
+    if hashlib.sha256(data).hexdigest() != sha256:
+        sys.exit(f"{address} is not the file it should be")
+    return data
+
+
+def build_linux_packages() -> list[Path]:
+    tarfile.open(fileobj=io.BytesIO(fetch(*NFPM))).extract("nfpm", BUILD, filter="data")
+    results = [DIST / f"SkillBot.{kind}" for kind in ("deb", "rpm", "AppImage")]
+    packing = [subprocess.Popen([str(BUILD / "nfpm"), "package", "--config", str(LINUX / "nfpm.yaml"), "--packager", kind,
+                                 "--target", str(DIST / f"SkillBot.{kind}")], cwd=ROOT, env={**os.environ, "VERSION": VERSION})
+               for kind in ("deb", "rpm")]
+
+    # An AppImage is that small program followed by a compressed folder.
+    folder, inside = BUILD / "AppDir", BUILD / "inside.squashfs"
+    shutil.rmtree(folder, ignore_errors=True)
+    shutil.copytree(DIST / "SkillBot", folder / "SkillBot", symlinks=True)
+    shutil.copy(LINUX / "skillbot.desktop", folder)
+    shutil.copy(ROOT / "installer/logo.png", folder / "skillbot.png")
+    (folder / ".DirIcon").symlink_to("skillbot.png")
+    (folder / "AppRun").symlink_to("SkillBot/SkillBot")
+    subprocess.run(["mksquashfs", str(folder), str(inside), "-root-owned", "-noappend", "-quiet", "-no-progress",
+                    "-comp", "zstd", "-Xcompression-level", "19", "-b", "1M"], check=True)
+    results[2].write_bytes(fetch(*APPIMAGE) + inside.read_bytes())
+    results[2].chmod(0o755)
+    if any(program.wait() for program in packing):
+        sys.exit("The .deb or .rpm could not be made")
+    return results
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--relay", default="http://localhost:8787", help="the relay's public address")
@@ -118,11 +173,19 @@ def main() -> None:
     address = urlparse(relay)
     if address.scheme != "https" and address.hostname != "localhost":
         sys.exit("The relay's address must start with https://")
-    windows_sdk("makeappx") if options.store else inno_setup()  # stop now rather than after the long part
+    if sys.platform == "linux":  # stop now rather than after the long part
+        shutil.which("mksquashfs") or sys.exit("mksquashfs is missing. Install the package squashfs-tools")
+    else:
+        windows_sdk("makeappx") if options.store else inno_setup()
 
     build_app(relay)
-    result = build_store_package() if options.store else build_installer()
-    print(f"\n{result} ({result.stat().st_size / 1e6:.0f} MB), for the relay at {relay}")
+    if sys.platform == "linux":
+        leave_out_unused()
+        results = build_linux_packages()
+    else:
+        results = [build_store_package() if options.store else build_installer()]
+    for result in results:
+        print(f"{result} ({result.stat().st_size / 1e6:.0f} MB), for the relay at {relay}")
     if address.hostname == "localhost":
         print("This one only works on a computer that runs the relay itself. Use --relay for a real one.")
 

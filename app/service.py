@@ -40,6 +40,9 @@ class Service:
         self.connecting: asyncio.Task | None = None
         self.ai_changed = asyncio.Event()
         self.docs: Docs | None = None
+        self.docs_version = 0
+        self.docs_lock = asyncio.Lock()
+        self.refreshing: asyncio.Task | None = None
         self.socket: aiohttp.ClientWebSocketResponse | None = None
         self.questions: asyncio.Queue = asyncio.Queue()
         self.known: set[int] = set()  # questions received and not yet delivered
@@ -249,15 +252,28 @@ class Service:
             await asyncio.sleep(REFRESH_DOCS_SECONDS)
 
     async def refresh_docs(self) -> None:
-        owner, repos = self.config["owner"], self.config["repos"]
+        async with self.docs_lock:
+            version = self.docs_version
+            owner, repos = self.config["owner"], list(self.config["repos"])
 
-        def progress(done: int, total: int) -> None:
-            self.state["docs"] = {"done": done, "total": total, "files": None}
+            def progress(done: int, total: int) -> None:
+                if version == self.docs_version:
+                    self.state["docs"] = {"done": done, "total": total, "files": None}
 
-        progress(0, len(repos))
-        files = await copy_docs(self.session, owner, repos, self.folder / "docs", progress)
-        self.docs = await asyncio.to_thread(Docs, self.folder / "docs", owner, repos)
-        self.state["docs"] = {"done": len(repos), "total": len(repos), "files": files}
+            progress(0, len(repos))
+            try:
+                files = await copy_docs(self.session, owner, repos, self.folder / "docs", progress)
+                if version != self.docs_version:
+                    return
+                docs = await asyncio.to_thread(Docs, self.folder / "docs", owner, repos)
+                if version != self.docs_version:
+                    return
+            except asyncio.CancelledError:
+                if version == self.docs_version:
+                    raise
+                return
+            self.docs = docs
+            self.state["docs"] = {"done": len(repos), "total": len(repos), "files": files}
 
     # --- AI -----------------------------------------------------------------------------------
     async def watch_ai(self) -> None:
@@ -413,6 +429,9 @@ class Service:
             raise FriendlyError("Select at least one repository.")
         self.config.save(owner=owner, repos=[{"name": r["name"], "branch": r["branch"]} for r in repos])
         self.state["owner"] = owner
+        self.docs_version += 1
         if self.socket:
             await self.socket.send_json({"type": "set_channel", "channel_id": channel_id})
+        if self.refreshing and not self.refreshing.done():
+            self.refreshing.cancel()
         self.refreshing = asyncio.create_task(self.refresh_docs())

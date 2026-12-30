@@ -97,6 +97,8 @@ class Ollama:
 
     def start(self) -> None:
         """Start Ollama if it is installed."""
+        if any(Path("/etc/systemd/system").glob("*.wants/ollama.service")):
+            return  # Linux starts it. A second one would be in its way, and wouldn't find its models.
         path = self.installed()
         if path is None:
             raise FriendlyError("Ollama is not installed. Download it from https://ollama.com/download")
@@ -104,7 +106,12 @@ class Ollama:
             command = [str(path), "hidden"]  # without opening Ollama's own window
         else:
             command = [str(path)] + (["serve"] if path.stem == "ollama" and path.parent.name != "MacOS" else [])
-        subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        environment = None
+        if sys.platform == "linux":
+            from .linux import for_other_programs
+            environment = for_other_programs()
+        subprocess.Popen(command, env=environment,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     @staticmethod
     def open_download_page() -> None:

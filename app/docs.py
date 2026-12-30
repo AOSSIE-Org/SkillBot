@@ -15,6 +15,8 @@ DOC_FILES = ["README.md", "CONTRIBUTING.md", "SETUP.md", "FAQ.md",
 MAX_FILE_BYTES = 200_000
 CHUNK_CHARS = 1200
 NAME = re.compile(r"[A-Za-z0-9_.-]{1,100}")
+# Full-width ASCII variants (！ through ～) sometimes appear in pasted questions.
+FULLWIDTH_ASCII = {ord("！") + i: ord("!") + i for i in range(94)}
 STOP_WORDS = set("a an and are as at be by can do does for from how i in is it me my of on or please "
                  "should tell that the this to use we what when where which who why will with you your".split())
 
@@ -179,7 +181,7 @@ class Docs:
                 if path.is_file():
                     url = f"https://github.com/{owner}/{repo['name']}/blob/{repo['branch']}/{name}"
                     text = path.read_text(encoding="utf-8", errors="replace")
-                    self.parts += [Part(repo["name"], name, part, url) for part in split(text)]
+                    self.parts += [Part(repo["name"], name, part.strip("\n"), url) for part in split(text) if part.strip()]
         self.counts = [Counter(words(p.text)) for p in self.parts]
         self.lengths = [sum(c.values()) for c in self.counts]
         self.average = sum(self.lengths) / len(self.lengths) if self.parts else 1
@@ -188,6 +190,9 @@ class Docs:
 
     def find(self, question: str, max_chars: int = 7000) -> list[Part]:
         """The parts that best match a question (BM25), preferring a repository it names."""
+        # Use the same spelling for BM25 and repository matching. Keep visible separators.
+        question = question.translate(FULLWIDTH_ASCII)
+        question = re.sub(r"(?<=[a-zA-Z0-9])\u200b+(?=[a-zA-Z0-9])", "", question)
         asked = set(words(question))
         joined = "".join(re.findall(r"[a-z0-9]+", question.lower()))
         named = {repo for repo, name in self.names.items()

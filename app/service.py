@@ -108,7 +108,10 @@ class Service:
     def start_with_computer(self) -> None:
         """Once setup is finished, start with the computer unless the person turned that off."""
         if self.set_up and self.config.get("autostart", True):
-            autostart.register()
+            try:
+                autostart.register()
+            except Exception:  # SkillBot must open and answer without it, for example if that folder is read-only
+                logger.exception("Could not turn on automatic start")
 
     async def set_autostart(self, on: bool) -> None:
         autostart.turn(on)

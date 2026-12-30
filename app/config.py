@@ -50,13 +50,15 @@ def home() -> Path:
 
 class StoreProblem(FriendlyError):
     def __init__(self):
-        super().__init__("This computer's password store isn't available, so SkillBot can't keep its connection "
-                         "safely. Restart the computer, then try again.")
+        super().__init__(
+            "This computer's password store isn't available, so SkillBot can't keep its connection safely. "
+            + ("Unlock it, or install GNOME Keyring or KWallet and sign in again." if sys.platform == "linux"
+               else "Restart the computer, then try again."))
 
 
 class Secrets:
-    """Keys kept in the system's own credential store (Windows Credential Manager, Mac Keychain), or
-    encrypted in the app's folder if it came from the Microsoft Store (see msstore.py):
+    """Keys kept in the system's own credential store (Windows Credential Manager, Mac Keychain, GNOME
+    Keyring or KWallet), or encrypted in the app's folder if it came from the Microsoft Store (see msstore.py):
     "relay" is this app's key for the relay, "openrouter" the one for OpenRouter.
 
     Windows' own errors are not KeyringErrors, so every kind is caught here. Only their type is
@@ -85,7 +87,8 @@ class Secrets:
                 logger.error("Saving the %s key failed: %s", name, type(e).__name__)
                 raise StoreProblem from None
 
-    def delete(self, name: str) -> None:
+    def delete(self, name: str) -> bool:
+        """Returns whether the key is gone."""
         with self.one_at_a_time:
             try:
                 self.store.delete_password(app_name(), name)
@@ -93,6 +96,8 @@ class Secrets:
                 pass  # there was none
             except Exception as e:
                 logger.error("Deleting the %s key failed: %s", name, type(e).__name__)
+                return False
+            return True
 
 
 class Config(dict):
@@ -115,10 +120,10 @@ class Config(dict):
         os.replace(temporary, self.path)
 
 
-def remove_everything() -> None:
-    """Delete what the app saved. Only its own files, in case the folder holds anything else."""
-    for name in ("relay", "openrouter"):
-        Secrets().delete(name)
+def remove_everything() -> bool:
+    """Delete what the app saved. Only its own files, in case the folder holds anything else. Returns whether
+    the keys are gone too."""
+    keys_gone = all([Secrets().delete(name) for name in ("relay", "openrouter")])
     for name in ("docs", "logs", "window"):
         shutil.rmtree(home() / name, ignore_errors=True)
     for name in ("settings.json", "settings.tmp"):
@@ -127,3 +132,4 @@ def remove_everything() -> None:
         home().rmdir()
     except OSError:
         pass  # already gone, or not empty
+    return keys_gone

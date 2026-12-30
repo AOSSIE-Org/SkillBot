@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SkillBot: free help for open-source maintainers on Discord</title>
-<meta name="description" content="Your project grew. Your free time didn't. People type /ask in your Discord server, and SkillBot answers from the docs you already wrote. Free and open source.">
+<title>SkillBot: a free Discord bot for open-source maintainers</title>
+<meta name="description" content="People type /ask in your Discord server, and SkillBot answers from the README and docs in your GitHub projects, with links to the source. Free and open source.">
 <link rel="canonical" href="https://aossie-org.github.io/SkillBot/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="SkillBot">
@@ -21,6 +21,24 @@
 <link rel="apple-touch-icon" href="img/icon.png">
 <link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "SkillBot",
+  "description": "A free, open-source Discord bot for open-source projects. When someone types /ask, it answers from the README and docs in the project's GitHub repositories, with links to the source.",
+  "url": "https://aossie-org.github.io/SkillBot/",
+  "image": "https://aossie-org.github.io/SkillBot/img/share.jpg",
+  "sameAs": "https://github.com/AOSSIE-Org/SkillBot",
+  "downloadUrl": "https://github.com/AOSSIE-Org/SkillBot/releases/latest",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Linux",
+  "isAccessibleForFree": true,
+  "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+  "offers": { "@type": "Offer", "price": 0, "priceCurrency": "USD" },
+  "publisher": { "@type": "Organization", "name": "AOSSIE", "url": "https://aossie.org" }
+}
+</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
@@ -45,7 +63,7 @@
     <p>SkillBot is free help for open-source maintainers. People type <kbd>/ask</kbd> in your Discord server, and it answers from the README and docs you already wrote.</p>
     <div class="get" data-get>
       <a class="button light" href="https://discord.gg/hjUhu33uAn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span>Coming to the Microsoft Store</span></a>
-      <p class="note">Free, for Windows 10 and 11. Join our Discord to hear when it's there.</p>
+      <p class="note">Free, for Windows 10 and 11. Join our Discord to hear when it's there. <a href="https://github.com/AOSSIE-Org/SkillBot/releases/latest">Get it for Linux</a></p>
     </div>
   </div>
 
@@ -129,7 +147,7 @@ cd OrgExplorer</pre></li>
     </video>
   </div>
   <ol id="parts">
-    <li><button type="button" disabled data-from="0"><b>Get SkillBot</b><span>Free, from the Microsoft Store.</span></button></li>
+    <li><button type="button" disabled data-from="0"><b>Get SkillBot</b><span>Free, for Windows and Linux.</span></button></li>
     <li><button type="button" disabled data-from="4.8"><b>Add it to Discord</b><span>Click, pick your server and approve.</span></button></li>
     <li><button type="button" disabled data-from="12.3"><b>Choose your projects</b><span>From your GitHub organization or username.</span></button></li>
     <li><button type="button" disabled data-from="19.4"><b>Choose your AI</b><span>Take the free one, or connect another.</span></button></li>
@@ -234,6 +252,36 @@ cd OrgExplorer</pre></li>
   </article>
 </section>
 
+<section class="questions" id="questions">
+  <h2>Before you add it</h2>
+  <div>
+    <article>
+      <h3>What is SkillBot?</h3>
+      <p>SkillBot is a free, open-source Discord bot for open-source projects. When someone types <kbd>/ask</kbd>, it answers from the README and docs in your GitHub repositories, and links to where it found the answer.</p>
+    </article>
+    <article>
+      <h3>Which docs does it read?</h3>
+      <p>The public ones in the projects you choose: README, CONTRIBUTING, SETUP and FAQ, and the README, setup and installation pages in the docs folder.</p>
+    </article>
+    <article>
+      <h3>Do I need a Discord bot token?</h3>
+      <p>No. You click Add to Discord, pick a server you manage and approve. You can remove SkillBot from it at any time.</p>
+    </article>
+    <article>
+      <h3>Where do the questions go?</h3>
+      <p>Through our service to your computer. The free AI answers them there. With OpenRouter, the question and the matching docs go to OpenRouter and the company behind the AI you choose.</p>
+    </article>
+    <article>
+      <h3>Can I choose where people ask?</h3>
+      <p>Yes. Pick one channel, or allow every channel SkillBot can post in.</p>
+    </article>
+    <article>
+      <h3>Which computers does it run on?</h3>
+      <p>Linux on 64-bit Intel and AMD: Ubuntu 22.04, Debian 12 and newer, Fedora, openSUSE, Arch and others. Windows 10 and 11 are coming through the Microsoft Store.</p>
+    </article>
+  </div>
+</section>
+
 <section class="community" id="community">
   <a class="card live" href="https://discord.gg/hjUhu33uAn">
     <span class="count"><i></i><span id="online">Open to everyone</span></span>
@@ -254,10 +302,10 @@ cd OrgExplorer</pre></li>
   <h2>Keep your next free hour</h2>
   <div class="get" data-get>
     <a class="button light" href="https://discord.gg/hjUhu33uAn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span>Coming to the Microsoft Store</span></a>
-    <p class="note">Free, for Windows 10 and 11. Join our Discord to hear when it's there.</p>
+    <p class="note">Free, for Windows 10 and 11. Join our Discord to hear when it's there. <a href="https://github.com/AOSSIE-Org/SkillBot/releases/latest">Get it for Linux</a></p>
   </div>
   <ul class="systems" aria-label="Where SkillBot runs">
-    <li data-os="windows">Windows</li><li data-os="mac">Mac <span>coming soon</span></li><li data-os="linux">Linux <span>coming soon</span></li>
+    <li data-os="windows">Windows</li><li data-os="mac">Mac <span>coming soon</span></li><li data-os="linux">Linux</li>
   </ul>
 </section>
 

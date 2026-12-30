@@ -1,6 +1,9 @@
 -r relay/requirements.txt
 pywebview==6.2.1
 keyring==25.7.0
+PyQt6==6.12.2; sys_platform == "linux"
+PyQt6-WebEngine==6.140.1; sys_platform == "linux"
+QtPy==2.4.3; sys_platform == "linux"
 winrt-runtime==4.2.1; sys_platform == "win32"
 winrt-Windows.ApplicationModel==4!10.0.28000.3231; sys_platform == "win32"
 

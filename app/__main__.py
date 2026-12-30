@@ -35,8 +35,7 @@ def main() -> None:
         if sys.platform == "win32":
             from .windows import Desktop, OnlyOne
         else:
-            from .linux import Desktop, OnlyOne, own_libraries_only_for_us, prepare_window
-            own_libraries_only_for_us()
+            from .linux import Desktop, OnlyOne, prepare
         only_one = OnlyOne(app_name())
         if "--quit" in sys.argv or "--remove" in sys.argv:
             only_one.close_running()
@@ -49,7 +48,7 @@ def main() -> None:
                 only_one.tell("open")
             return
         if sys.platform == "linux":
-            prepare_window()
+            prepare()
 
     start_log()
     if msstore.family():

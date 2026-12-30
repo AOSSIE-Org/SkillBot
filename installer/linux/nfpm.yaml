@@ -14,14 +14,15 @@ description: |
 overrides:
   deb:
     depends: [libc6 (>= 2.35), libdrm2, libegl1, libgl1, libwayland-client0, libwayland-cursor0, libwayland-egl1,
-              libwayland-server0, libxcb1, libxcb-dri3-0, fontconfig, xdg-utils]
+              libwayland-server0, libxcb1, libxcb-dri3-0, fontconfig, xdg-utils, ca-certificates]
     # where the app's keys are kept; every large desktop brings one of these
     recommends: [gnome-keyring | libkf6wallet-bin | libkf5wallet-bin | keepassxc]
   rpm:
     # libraries by their file, because Fedora and openSUSE call the packages differently
     depends: ["libc.so.6(GLIBC_2.35)(64bit)", "libdrm.so.2()(64bit)", "libEGL.so.1()(64bit)", "libGL.so.1()(64bit)",
               "libwayland-client.so.0()(64bit)", "libwayland-cursor.so.0()(64bit)", "libwayland-egl.so.1()(64bit)",
-              "libwayland-server.so.0()(64bit)", "libxcb.so.1()(64bit)", "libxcb-dri3.so.0()(64bit)", fontconfig, xdg-utils]
+              "libwayland-server.so.0()(64bit)", "libxcb.so.1()(64bit)", "libxcb-dri3.so.0()(64bit)", fontconfig, xdg-utils,
+              ca-certificates]
 contents:
   - src: dist/SkillBot
     dst: /opt/skillbot

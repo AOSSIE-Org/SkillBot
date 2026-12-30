@@ -109,13 +109,20 @@ class LinuxTests(unittest.TestCase):
         self.assertEqual(self.closing(set_up=False), (True, True, False, 0))
 
     def test_programs_we_start_use_the_systems_libraries(self):
-        from app.linux import own_libraries_only_for_us
+        from app.linux import Browser, for_other_programs
         self.installed()
         for before, after in (({}, None), ({"LD_LIBRARY_PATH_ORIG": "/theirs"}, "/theirs")):
-            with patch.dict(os.environ, {"LD_LIBRARY_PATH": "/opt/skillbot", **before}):
-                own_libraries_only_for_us()
-                self.assertEqual(os.environ.get("LD_LIBRARY_PATH"), after)
-                self.assertNotIn("LD_LIBRARY_PATH_ORIG", os.environ)
+            ours = {"LD_LIBRARY_PATH": "/opt/skillbot", "QTWEBENGINE_CHROMIUM_FLAGS": "--use-fake-ui-for-media-stream"}
+            with patch.dict(os.environ, {**ours, **before}):
+                theirs = for_other_programs()
+                self.assertEqual(os.environ["LD_LIBRARY_PATH"], "/opt/skillbot")  # our own window needs it
+                with patch("subprocess.Popen") as start, patch.object(Path, "glob", return_value=[]), \
+                        patch.object(Ollama, "installed", return_value=Path("/usr/bin/ollama")):
+                    Browser().open("https://example.org")
+                    Ollama(None).start()
+            self.assertEqual(theirs.get("LD_LIBRARY_PATH"), after)
+            self.assertFalse({"LD_LIBRARY_PATH_ORIG", "QTWEBENGINE_CHROMIUM_FLAGS"} & theirs.keys())
+            self.assertEqual([call.kwargs["env"] for call in start.call_args_list], [theirs, theirs])
 
     def test_ollama_is_left_to_the_system_when_the_system_starts_it(self):
         with patch.object(Path, "glob", return_value=[Path("ollama.service")]), patch("subprocess.Popen") as start:

@@ -2,6 +2,7 @@
 # Installs a package on this computer and checks it as a normal person: sh installer/linux/check.sh dist/SkillBot.deb
 # Only for a computer you can throw away, like the ones in .github/workflows/linux-app.yml. Needs uv.
 set -eu
+PATH=$PATH:/usr/sbin:/usr/bin:/sbin:/bin
 package=$(realpath "$1")
 tools="xdotool openbox xclip gnome-keyring desktop-file-utils"
 root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
@@ -22,6 +23,9 @@ else
 fi
 
 case $package in  # only now, so it has to bring everything it needs itself
+  *.AppImage)  # it can't bring these, but every desktop has them
+    if command -v apt-get >/dev/null; then root apt-get install -y -qq --no-install-recommends libegl1 libgl1 libdrm2 \
+      libwayland-cursor0 libwayland-egl1 libwayland-server0 libxcb-dri3-0 >/dev/null; fi ;;
   *.deb) root apt-get install -y -qq --no-install-recommends "$package" ;;
   *.rpm) if command -v dnf >/dev/null; then root dnf install -y -q "$package"
          else root zypper -q install -y --allow-unsigned-rpm "$package"; fi ;;

@@ -97,6 +97,7 @@ jobs:
           - { system: Ubuntu 24.04 with the AppImage, package: AppImage, container: "" }
     steps:
       - if: matrix.system == 'openSUSE' # to unpack the other steps
+        shell: /bin/sh -e {0}
         run: zypper -q install -y tar gzip
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,6 +110,7 @@ jobs:
       - if: matrix.container == '' # like on a normal Ubuntu computer
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
       - name: Install it and use it
+        shell: /bin/sh -e {0} # openSUSE's container doesn't say where its programs are
         run: sh installer/linux/check.sh "dist/SkillBot.${{ matrix.package }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

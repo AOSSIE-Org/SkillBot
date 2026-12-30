@@ -4,10 +4,13 @@ can be closed while SkillBot keeps running."""
 import fcntl
 import logging
 import os
+import shutil
 import socket
+import subprocess
 import sys
 import threading
 import time
+import webbrowser
 from pathlib import Path
 
 from .config import ICON, home
@@ -15,24 +18,38 @@ from .config import ICON, home
 logger = logging.getLogger("skillbot.linux")
 PANEL = "org.kde.StatusNotifierWatcher"  # what shows icons in the panel, on every desktop that has them
 # Set by us, PyInstaller and pywebview. One lets pages use the camera without asking, so no browser may get it.
-ONLY_FOR_OUR_WINDOW = ("QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "QT_STYLE_OVERRIDE", "QT_QUICK_BACKEND", "QT_API",
-                       "QTWEBENGINE_DISABLE_SANDBOX", "QTWEBENGINE_CHROMIUM_FLAGS")
+ONLY_FOR_US = ("QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "QT_STYLE_OVERRIDE", "QT_QUICK_BACKEND", "QT_API",
+               "QT_XCB_GL_INTEGRATION", "QTWEBENGINE_DISABLE_SANDBOX", "QTWEBENGINE_CHROMIUM_FLAGS")
 
 
-def own_libraries_only_for_us() -> None:
-    """The installed app brings its own libraries. Programs it starts, like the browser and Ollama, must
-    use the system's instead, or they may not start."""
-    before = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+def for_other_programs() -> dict[str, str]:
+    """The environment for programs we start, like Ollama. The installed app brings its own libraries, but
+    others must use the system's, or they may not start."""
+    environment = {name: value for name, value in os.environ.items() if name not in ONLY_FOR_US}
     if getattr(sys, "frozen", False):
-        os.environ.pop("LD_LIBRARY_PATH", None)
-        if before:
-            os.environ["LD_LIBRARY_PATH"] = before
+        environment.pop("LD_LIBRARY_PATH", None)
+        if "LD_LIBRARY_PATH_ORIG" in environment:  # what it was before the app started
+            environment["LD_LIBRARY_PATH"] = environment.pop("LD_LIBRARY_PATH_ORIG")
+    return environment
 
 
-def prepare_window() -> None:
-    """Settings for the window's engine, which it reads when the window is made."""
+class Browser(webbrowser.BaseBrowser):
+    """The person's own browser."""
+
+    def open(self, url: str, new: int = 0, autoraise: bool = True) -> bool:
+        subprocess.Popen(["xdg-open", url], env=for_other_programs(), start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+
+
+def prepare() -> None:
+    """Settings for the window's engine, which it reads when the window is made, and the browser."""
+    if shutil.which("xdg-open"):
+        webbrowser.register("skillbot", None, Browser(), preferred=True)
     # Draw without the graphics card. With some drivers, and in virtual machines, the window stays empty otherwise.
+    # Without any OpenGL, like on some remote desktops, the engine would even end the program.
     os.environ["QT_QUICK_BACKEND"] = "software"
+    os.environ["QT_XCB_GL_INTEGRATION"] = "none"
     # The engine locks itself in with a feature of Linux that some systems keep from apps (Ubuntu since 23.10, and
     # containers), and then it doesn't start at all. Only there, go without: it only ever shows SkillBot's own page.
     if not _can_lock_in():
@@ -121,8 +138,6 @@ class Desktop:
         self.window.native.webview.settings().setAttribute(
             QWebEngineSettings.WebAttribute.JavascriptCanAccessClipboard, True)
         QGuiApplication.setDesktopFileName("skillbot")  # so the desktop shows the right name and icon
-        for name in ONLY_FOR_OUR_WINDOW:  # and not for the programs it starts, like the browser
-            os.environ.pop(name, None)
         try:
             self.bus = open_dbus_connection()
         except Exception as e:

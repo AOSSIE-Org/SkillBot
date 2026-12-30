@@ -130,13 +130,13 @@ async def use() -> None:
     check("no automatic start before setup is finished", not AUTOSTART.exists())
     press("Tab", "Return")
     check("its button opens Discord in the browser", await until(
-        lambda: OPENED.exists() and "discord.com" in OPENED.read_text()))
+        lambda: OPENED.exists() and OPENED.read_text().startswith("https://discord.com/")))
     theirs = BROWSER_ENV.read_text().splitlines() if BROWSER_ENV.exists() else []
     ours = [line for line in theirs if line.startswith(("LD_LIBRARY_PATH=", "QT_", "QTWEBENGINE_"))]
     check("the browser gets none of our settings", theirs and not ours, ours)
     press("Tab", "Return")
     check("its link can be copied for an admin", await until(
-        lambda: "discord.com" in run("xclip", "-o", "-selection", "clipboard")))
+        lambda: run("xclip", "-o", "-selection", "clipboard").startswith("https://discord.com/")))
     await asyncio.sleep(1.5)
     picture("2-code")
     press("alt+F4")

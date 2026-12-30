@@ -123,12 +123,16 @@ class Part:
 NOT_Y_PLURALS = frozenset({"series", "species", "ties", "lies", "dies", "pies"})
 
 
+def name_words(text: str) -> list[str]:
+    """Split a repository name into canonical tokens, without search aliases."""
+    text = re.sub(r"([a-z])([A-Z])", r"\1 \2", text)  # OrgExplorer -> Org Explorer
+    return [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOP_WORDS and len(w) > 1]
+
+
 def words(text: str) -> list[str]:
     """Split text into search tokens, adding -y singulars for -ies plurals."""
-    text = re.sub(r"([a-z])([A-Z])", r"\1 \2", text)  # OrgExplorer -> Org Explorer
-    found = [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOP_WORDS and len(w) > 1]
     normalized: list[str] = []
-    for w in found:
+    for w in name_words(text):
         if len(w) > 3 and w.endswith("s") and not w.endswith("ss"):
             normalized.append(w[:-1])
             if len(w) > 4 and w.endswith("ies") and w not in NOT_Y_PLURALS:
@@ -201,7 +205,7 @@ class Docs:
         self.lengths = [sum(c.values()) for c in self.counts]
         self.average = sum(self.lengths) / len(self.lengths) if self.parts else 1
         self.seen_in = Counter(w for c in self.counts for w in c)
-        self.names = {p.repo: words(p.repo) for p in self.parts}
+        self.names = {p.repo: name_words(p.repo) for p in self.parts}
 
     def find(self, question: str, max_chars: int = 7000) -> list[Part]:
         """The parts that best match a question (BM25), preferring a repository it names."""

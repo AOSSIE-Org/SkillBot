@@ -135,13 +135,20 @@ def clean(markdown: str) -> str:
 
 def split(markdown: str) -> list[str]:
     """Split at headings (not at # comments inside code), keeping parts under CHUNK_CHARS."""
-    parts, current, in_code = [], "", False
+    parts, current, fence = [], "", None
 
     for line in clean(markdown).splitlines(keepends=True):
-        if line.lstrip().startswith("```"):
-            in_code = not in_code
+        stripped = line.lstrip().rstrip("\r\n")
+        if fence:
+            marker, length = fence
+            if re.fullmatch(re.escape(marker) + "{" + str(length) + r",}[ \t]*", stripped):
+                fence = None
+        else:
+            opening = re.match(r"(`{3,}|~{3,})(.*)$", stripped)
+            if opening and (opening.group(1)[0] != "`" or "`" not in opening.group(2)):
+                fence = opening.group(1)[0], len(opening.group(1))
 
-        heading = not in_code and re.match(r"#{1,6} ", line)
+        heading = not fence and re.match(r"#{1,6} ", line)
 
         if heading and current.strip():
             parts.append(current)

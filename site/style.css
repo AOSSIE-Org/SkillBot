@@ -141,6 +141,11 @@ blockquote { border-left: 4px solid #6d5a8c; padding-left: 12px; margin: 6px 0 1
 .honest div p + p { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 14px; max-width: 30em } .honest div img { border-radius: 12px }
 .honest > img { position: absolute; width: 27%; right: 5%; bottom: -2%; filter: drop-shadow(0 20px 24px #12061f99); animation: bob 7s ease-in-out infinite }
 
+/* questions */
+.questions { max-width: 1400px; margin: 0 auto; padding: clamp(100px, 11vw, 180px) var(--gutter) clamp(80px, 9vw, 140px) } .questions h2 { text-align: center }
+.questions div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 40px clamp(32px, 4vw, 64px); margin-top: clamp(36px, 4.4vw, 64px) }
+.questions h3 { font-size: 21px; font-weight: 700; line-height: 1.3 } .questions p { margin-top: 8px; color: #e6d8fa } .questions kbd { font-size: .88em; padding: 2px 8px; border-radius: 7px; background: #ffffff24; color: #fff }
+
 /* community */
 .community { padding-top: clamp(20px, 2.4vw, 36px); display: grid; grid-template-columns: 1fr 1fr; gap: clamp(20px, 2.4vw, 36px) }
 .community .card { text-decoration: none; padding: clamp(30px, 4vw, 60px); justify-items: start; align-content: end; min-height: 500px; position: relative; overflow: hidden } .community p { margin: 16px 0 30px; max-width: 32em }

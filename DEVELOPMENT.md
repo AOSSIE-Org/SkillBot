@@ -194,6 +194,20 @@ Once SkillBot can be installed from the Microsoft Store, set `IN_STORE` to `true
 then leads there, and the line below the setup video that says it is coming goes away. Visitors without JavaScript see the
 words in `site/index.html`, so change "Coming to the Microsoft Store" there too (two buttons and that line).
 
+### Being found
+
+Search engines and AI assistants such as ChatGPT describe SkillBot with the words they find on its public pages. These say
+what it is, so change them together:
+
+- the first lines of the README, and the repository's **About** text, which only an admin can change
+- in `site/index.html`: the description, the facts in `application/ld+json` and the section "Before you add it"
+- `site/llms.txt`, a short summary for AI tools
+
+For the Microsoft Store release, add Windows to `operatingSystem` and to the last question in `site/index.html`, and to
+`site/llms.txt`. If the website moves to another address, change it everywhere in `site/index.html` and `site/llms.txt`.
+On an address of its own, the website can also have a `robots.txt`. It has to let in `OAI-SearchBot`, which
+[ChatGPT's search](https://developers.openai.com/api/docs/bots) uses.
+
 ## Tests
 
 ```sh

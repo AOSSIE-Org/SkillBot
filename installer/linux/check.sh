@@ -2,7 +2,6 @@
 # Installs a package on this computer and checks it as a normal person: sh installer/linux/check.sh dist/SkillBot.deb
 # Only for a computer you can throw away, like the ones in .github/workflows/linux-app.yml. Needs uv.
 set -eu
-PATH=$PATH:/usr/sbin:/usr/bin:/sbin:/bin
 package=$(realpath "$1")
 tools="xdotool openbox xclip gnome-keyring desktop-file-utils"
 root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }

@@ -176,7 +176,7 @@ async def use() -> None:
     check("starts at sign-in without its window", await until(lambda: app in relay.sockets) and not windows(), command)
     start()
     check("and opens when asked", await until(windows) and await until(lambda: picture("5-after-sign-in") > 100))
-    start("--remove").wait(30)
+    check("--remove says it worked", start("--remove").wait(30) == 0)
     check("--remove deletes its files, automatic start and key", await until(lambda: third.poll() is not None)
           and not DATA.exists() and not AUTOSTART.exists()
           and not run("secret-tool", "lookup", "service", "SkillBot", "username", "relay"))

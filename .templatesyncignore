@@ -16,7 +16,6 @@ checklist-status.json
 .github/workflows/checklist-score.yml
 .github/workflows/create-initial-issues.yml
 .github/initial-issues.json
-.goreleaser.yaml
 public/aossie-logo.svg
 public/stability.svg
 

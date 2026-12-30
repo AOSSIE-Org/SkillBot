@@ -38,10 +38,14 @@ def main() -> None:
             from .linux import Desktop, OnlyOne, prepare
         only_one = OnlyOne(app_name())
         if "--quit" in sys.argv or "--remove" in sys.argv:
-            only_one.close_running()
-            if "--remove" in sys.argv:
+            closed, linux = only_one.close_running(), sys.platform == "linux"
+            if "--remove" in sys.argv:  # nobody would see these messages in Windows' uninstaller
+                if linux and not closed:
+                    sys.exit("SkillBot is still running, so nothing was removed. Quit it, then try again.")
                 autostart.turn(False)
-                remove_everything()
+                if not remove_everything() and linux:
+                    sys.exit("SkillBot's keys may still be in your password store, because it can't be reached. "
+                             "Unlock it, then try again.")
             return
         if not only_one.claim():
             if not background:

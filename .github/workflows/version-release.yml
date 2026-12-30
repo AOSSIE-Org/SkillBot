@@ -1,5 +1,5 @@
 # Publishes a new version on GitHub when the file VERSION changes on main. See step 5 in DEVELOPMENT.md.
-name: Release
+name: Version Release
 
 on:
   push:

@@ -129,14 +129,57 @@ class LinuxTests(unittest.TestCase):
             Ollama(None).start()
         start.assert_not_called()
 
+    def test_a_message_that_cannot_be_sent_does_not_close_skillbot(self):
+        from app.linux import Desktop
+        service = Service(self.folder, "http://localhost", secrets={})
+        service.config.save(owner="Org", ai="ollama")
+        desktop = Desktop(MagicMock(), service)
+        desktop.bus = Mock(send=Mock(side_effect=ConnectionResetError))
+        with self.assertLogs("skillbot.linux", "ERROR"):
+            self.assertIs(desktop._closing(), False)
+
+    def test_looking_for_the_panel_survives_a_lost_connection(self):
+        from app.linux import Desktop
+        desktop = Desktop(MagicMock(), None)
+        desktop.bus = Mock(send_and_get_reply=Mock(side_effect=TimeoutError))
+        with self.assertLogs("skillbot.linux", "WARNING"):
+            self.assertIs(desktop._panel_is_there(), False)
+
+    def test_skillbot_starts_even_if_automatic_start_cannot_be_turned_on(self):
+        self.installed()
+        (self.folder / "config").write_text("a file where the folder should be")
+        service = Service(self.folder, "http://localhost", secrets={})
+        service.config.save(owner="Org", ai="ollama")
+        with self.assertLogs("skillbot", "ERROR"):
+            service.start_with_computer()
+
+    def remove(self):
+        from app.__main__ import main
+        with patch.object(sys, "argv", ["skillbot", "--remove"]):
+            main()
+
+    def test_removing_says_when_skillbot_is_still_running(self):
+        (config.home() / "docs").mkdir(parents=True)
+        with patch("app.linux.OnlyOne.close_running", return_value=False), patch("app.config.keyring") as store:
+            with self.assertRaisesRegex(SystemExit, "still running"):
+                self.remove()
+        store.delete_password.assert_not_called()
+        self.assertTrue((config.home() / "docs").exists())
+
+    def test_removing_says_when_the_keys_could_not_be_deleted(self):
+        with patch("app.config.keyring") as store, self.assertLogs("skillbot", "ERROR"):
+            store.delete_password.side_effect = [RuntimeError, None]
+            with self.assertRaisesRegex(SystemExit, "password store"):
+                self.remove()
+        self.assertEqual(store.delete_password.call_count, 2)  # it still tries the other one
+
     def test_removing_deletes_what_skillbot_saved(self):
         self.installed()
         autostart.register()
         (config.home() / "docs").mkdir(parents=True)
         (config.home() / "holiday.jpg").write_text("x")
         with patch("app.config.keyring") as store:
-            autostart.turn(False)
-            config.remove_everything()
+            self.remove()
         self.assertEqual([c.args[1] for c in store.delete_password.call_args_list], ["relay", "openrouter"])
         self.assertEqual([p.name for p in config.home().iterdir()], ["holiday.jpg"])
         self.assertFalse(autostart._file().exists())

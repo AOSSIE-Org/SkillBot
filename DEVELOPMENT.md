@@ -50,9 +50,8 @@ The app keeps its settings, docs and log in the system's app data folder
 (`%LOCALAPPDATA%\SkillBot` on Windows, `~/.local/share/skillbot` on Linux).
 
 On Windows and Linux, closing the window leaves SkillBot running, with an icon by the clock. Right-click the
-icon to quit. GNOME shows such icons only with an extension, which Ubuntu has. Without it, right-click SkillBot
-among the apps, or run `skillbot --quit`. Only one copy runs at a time, so quit the copy you started from the source code before
-you open the installed one.
+icon to quit, or run `venv/bin/python -m app --quit`. GNOME shows such icons only with an extension, which Ubuntu has.
+Only one copy runs at a time, so quit the copy you started from the source code before you open the installed one.
 
 ### 3. Build the Windows installer
 
@@ -105,12 +104,13 @@ This makes `dist/SkillBot.deb`, `.rpm` and `.AppImage`, for 64-bit Intel and AMD
 they bring their own copy of the engine that draws the window. That way one build works on every distribution.
 
 On every pull request, the **Linux app** job installs them on Ubuntu, Debian, Fedora, openSUSE and Arch, and uses the app
-like a person would. To do the same on a computer you can throw away: `sh installer/linux/check.sh dist/SkillBot.deb`
+like a person would. To do the same on a computer you can throw away, install
+[uv](https://docs.astral.sh/uv/getting-started/installation/), then run `sh installer/linux/check.sh dist/SkillBot.deb`.
 
 ### 5. Release
 
 1. Change the version in `app/__init__.py` and `VERSION`, and write what is new in `installer/release.md`.
-2. Merge that into `main`. The **Release** job builds and checks the Linux packages, then publishes them on GitHub.
+2. Merge that into `main`. The **Version Release** job builds and checks the Linux packages, then publishes them on GitHub.
 3. For Windows, send the new package to the Store (see step 3).
 
 The website and the README always link to the newest release. Linux doesn't update SkillBot by itself: people install the

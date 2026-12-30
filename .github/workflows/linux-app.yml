@@ -8,7 +8,7 @@ on:
     paths: ["app/**", "installer/**", "relay/**", "tests/**", "requirements*.txt", ".github/workflows/linux-app.yml"]
   pull_request:
     paths: ["app/**", "installer/**", "relay/**", "tests/**", "requirements*.txt", ".github/workflows/linux-app.yml"]
-  workflow_call: # from release.yml
+  workflow_call: # from version-release.yml
     inputs:
       relay:
         type: string

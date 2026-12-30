@@ -165,7 +165,11 @@ class Desktop:
 
     def _panel_is_there(self) -> bool:
         from jeepney import MessageType, message_bus
-        reply = self.bus.send_and_get_reply(message_bus.NameHasOwner(PANEL), timeout=5)
+        try:
+            reply = self.bus.send_and_get_reply(message_bus.NameHasOwner(PANEL), timeout=5)
+        except Exception as e:  # Qt ends the program if this gets out of its timer
+            logger.warning("Could not look for the panel: %r", e)
+            return False
         return reply.header.message_type == MessageType.method_return and reply.body[0]
 
     def _closing(self) -> bool:
@@ -175,9 +179,12 @@ class Desktop:
             return True
         self.window.hide()
         if not self.service.config.get("told_still_running"):
-            self._say("SkillBot is still running",
-                      "It keeps answering questions. To see it again, open SkillBot like any other app.")
-            self.service.config.save(told_still_running=True)
+            try:
+                self._say("SkillBot is still running",
+                          "It keeps answering questions. To see it again, open SkillBot like any other app.")
+                self.service.config.save(told_still_running=True)
+            except Exception:  # without an answer from here the window would close, and SkillBot with it
+                logger.exception("Could not say that SkillBot is still running")
         return False
 
     def _say(self, title: str, text: str) -> None:

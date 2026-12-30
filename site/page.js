@@ -28,7 +28,7 @@ for (const box of document.querySelectorAll('[data-get]')) {
     link.href = `${LINUX}.deb`
     link.classList.add('ready')
     label.textContent = 'Download for Linux'
-    note.innerHTML = `Free. This is the .deb for Ubuntu, Debian and Mint. There's an <a href="${LINUX}.rpm">.rpm</a> for Fedora and openSUSE, and an <a href="${LINUX}.AppImage">AppImage</a> for the others.`
+    note.innerHTML = `Free. This is the .deb for Ubuntu, Debian and Mint. There's an <a href="${LINUX}.rpm">.rpm</a> for Fedora and openSUSE, and an <a href="${LINUX}.AppImage">AppImage</a> for the others, all for 64-bit Intel and AMD computers.`
   } else if (os === 'phone') {
     label.textContent = 'Send to my computer'
     note.textContent = 'SkillBot runs on a computer with Windows or Linux.'

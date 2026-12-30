@@ -21,6 +21,14 @@ the app's window. Nothing is connected until someone who manages the server has 
 The OpenRouter key goes straight from OpenRouter to the app and is kept in the system's credential store. The
 relay never sees it.
 
+### Source links in answers
+
+The footer links to the highest-ranked retrieved passage in each of up to two files. It shows
+the original Markdown line numbers, including when indexing removes comments or HTML. These
+links identify context supplied to the model. They do not verify individual claims. Passages
+without a line range link to the file. Links follow the configured branch, so later edits can
+shift the lines until the next documentation sync.
+
 ## Run it from the source code
 
 You need Python 3.12 or newer and your own test Discord app, so no one has to share a bot token. The relay and

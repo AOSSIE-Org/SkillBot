@@ -843,22 +843,25 @@ class PostingTests(unittest.IsolatedAsyncioTestCase):
 
 
 class AskLimitTests(unittest.IsolatedAsyncioTestCase):
+    """Tests for per-guild /ask queue capacity and in-flight slot cleanup."""
+
     async def test_concurrent_ask_calls_respect_max_waiting(self) -> None:
+        """Verify 60 concurrent /ask calls queue at most MAX_WAITING questions and clear reservations."""
         store = Store()
         self.addCleanup(store.db.close)
         app_id = store.app_for_token(store.register_app())
         store.link_server(900, app_id, "Test Server")
         bot = SkillBotDiscord(store)
 
-        async def noop(*_):
+        async def noop(*_args: Any) -> None:
             pass
 
         bot.relay = SimpleNamespace(online=lambda _: False, send_question=noop)
         gate, entered = asyncio.Event(), 0
         all_entered = asyncio.Event()
 
-        def make_interaction(user_id: int):
-            async def send_message(*_, ephemeral: bool = False):
+        def make_interaction(user_id: int) -> SimpleNamespace:
+            async def send_message(*_args: Any, ephemeral: bool = False) -> SimpleNamespace:
                 nonlocal entered
                 if not ephemeral:
                     entered += 1
@@ -882,6 +885,7 @@ class AskLimitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bot._pending, {})
 
     async def test_failed_ask_send_releases_reserved_slot(self) -> None:
+        """Verify a failed Discord response frees the reserved per-guild slot."""
         store = Store()
         self.addCleanup(store.db.close)
         app_id = store.app_for_token(store.register_app())
@@ -889,7 +893,7 @@ class AskLimitTests(unittest.IsolatedAsyncioTestCase):
         bot = SkillBotDiscord(store)
         bot.relay = SimpleNamespace(online=lambda _: False, send_question=lambda *_: asyncio.sleep(0))
 
-        async def fail_send(*_, **__):
+        async def fail_send(*_args: Any, **_kwargs: Any) -> SimpleNamespace:
             raise RuntimeError("discord error")
 
         interaction = SimpleNamespace(

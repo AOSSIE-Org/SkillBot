@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app.docs import Docs
+from app.docs import Docs, words
 
 
 class DocsBudgetTests(unittest.TestCase):
@@ -31,3 +31,13 @@ class DocsBudgetTests(unittest.TestCase):
         docs = self.make_docs(["# Install"])
         self.assertEqual(len(docs.find("install", max_chars=9)), 1)
         self.assertEqual(docs.find("install", max_chars=8), [])
+
+    def test_ies_plural_matches_singular_y_query(self):
+        self.assertIn("dependency", words("dependencies"))
+        self.assertIn("dependencie", words("dependencies"))
+        self.assertIn("category", words("categories"))
+        self.assertIn("cookie", words("cookies"))
+        docs = self.make_docs(["# Dependencies\nInstall project dependencies and categories."])
+        self.assertTrue(docs.find("dependency"))
+        self.assertTrue(docs.find("category"))
+        self.assertTrue(docs.find("dependencies"))

@@ -139,8 +139,8 @@ On startup the bot copies the docs into `repos/`, then answers questions in the 
 
 ### Keeping it useful
 
-* **Read `gap_log.jsonl`.** It lists questions the bot couldn't route or had no docs for, one JSON object per line, which tells you which docs to write next, or which keyword to add to `repo_metadata.py`. For example, `jq -r '.reason' gap_log.jsonl` shows the reasons, and `jq . gap_log.jsonl` pretty-prints the entries.
-* **Upgrading from `gap_log.json`:** On startup (or the first time a gap is logged), the bot converts any existing `gap_log.json` array into `gap_log.jsonl` and keeps the original as `gap_log.json.migrated`, so no entries are lost. To migrate by hand without starting the bot, run `python -c "import asyncio, bot; asyncio.run(bot.migrate_legacy_gap_log())"`. The migration can be re-run safely: entries already in `gap_log.jsonl` are not duplicated.
+* **Read `gap_log.jsonl`.** It lists questions the bot couldn't route or had no docs for, one JSON object per line, which tells you which docs to write next, or which keyword to add to `repo_metadata.py`.
+* **Upgrading from `gap_log.json`:** On startup (or the first time a gap is logged), the bot converts any existing `gap_log.json` array into `gap_log.jsonl` and keeps the original as `gap_log.json.migrated`, so no entries are lost. The migration can be re-run safely: entries already in `gap_log.jsonl` are not duplicated. For technical details, see [DEVELOPMENT.md](./DEVELOPMENT.md).
 * **Get updates** by pulling from the Skill Bot repository you made your copy from: `git remote add upstream https://github.com/AOSSIE-Org/SkillBot.git` (once), then `git pull upstream self-hosted`. `repos/` is not tracked by git, so updates never touch your docs. If `repo_metadata.py` conflicts, keep your version.
 
 ---

@@ -41,8 +41,9 @@ silently in the background instead of `python bot.py`.
 - `gap_log.jsonl` — git-ignored, append-only JSON Lines log of queries the bot couldn't answer
   from context. Written via `asyncio.to_thread` in `bot.py` (`_log_gap`), so file I/O never blocks
   the Discord event loop; concurrent writes use `gap_log_lock`, a thread lock and a sidecar lock
-  file (`gap_log.jsonl.lock`). Treat as generated output (maintainers and Skill Updater read it);
-  don't hand-edit entries, and don't delete history when adding new ones. An older `gap_log.json`
+  file (`gap_log.jsonl.lock`), with incomplete trailing lines recovered or quarantined to
+  `gap_log.jsonl.corrupt` before the next append. Treat as generated output (maintainers and Skill
+  Updater read it); don't hand-edit entries, and don't delete history when adding new ones. An older `gap_log.json`
   array is migrated once to `gap_log.jsonl` on startup (or the first gap) by
   `migrate_legacy_gap_log()` and kept as `gap_log.json.migrated`.
 - `scripts/test_bot_routing.py`, `scripts/routing_smoke_check.py`,

@@ -9,6 +9,7 @@ import httpx
 import asyncio
 import shutil
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -116,7 +117,7 @@ gap_log_thread_lock = threading.Lock()
 
 
 @contextmanager
-def _gap_log_exclusive(path: Path):
+def _gap_log_exclusive(path: Path) -> Iterator[None]:
     """Serialize gap-log writes across threads and processes with a sidecar lock file.
 
     O_APPEND alone is not enough on Windows when several handles write at once, so
@@ -151,9 +152,79 @@ def _gap_log_exclusive(path: Path):
                     fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
+def _trailing_gap_record(path: Path) -> tuple[int, bytes] | None:
+    """Return `(offset, bytes)` of an unterminated trailing line, reading backwards in chunks.
+
+    Returns `None` when the file is empty or already ends with a newline. Reading only the
+    trailing chunk keeps this bounded even for large gap logs.
+    """
+    if not path.is_file():
+        return None
+    chunk_size = 65536
+    with open(path, "rb") as f:
+        f.seek(0, os.SEEK_END)
+        end = f.tell()
+        if end == 0:
+            return None
+        pieces: list[bytes] = []
+        pos = end
+        while pos > 0:
+            start = max(0, pos - chunk_size)
+            f.seek(start)
+            pieces.append(f.read(pos - start))
+            pos = start
+            if b"\n" in pieces[-1]:
+                break
+        data = b"".join(reversed(pieces))
+    cut = data.rfind(b"\n")
+    if cut == len(data) - 1:
+        return None
+    return (end - len(data)) + cut + 1, data[cut + 1:]
+
+
+def _recover_trailing_gap_record(path: Path) -> None:
+    """Repair or quarantine an incomplete trailing JSON Lines record.
+
+    Must be called while holding `_gap_log_exclusive(path)`. A complete record missing
+    only its newline gets one; partial bytes are moved to `<path>.corrupt` and the file
+    is truncated back to the last complete line so a later append cannot join onto them.
+    """
+    tail_info = _trailing_gap_record(path)
+    if tail_info is None:
+        return
+    offset, tail = tail_info
+    corrupt = path.with_name(path.name + ".corrupt")
+
+    def quarantine() -> None:
+        with open(corrupt, "ab") as f:
+            f.write(tail if tail.endswith(b"\n") else tail + b"\n")
+        with open(path, "r+b") as f:
+            f.truncate(offset)
+        logger.warning("Quarantined incomplete trailing gap-log record in %s", corrupt)
+
+    # Invalid UTF-8 is left untouched so the read handlers can report it and keep the file
+    # intact; malformed JSON bytes are quarantined as an incomplete record.
+    try:
+        text = tail.decode("utf-8")
+    except UnicodeDecodeError:
+        logger.warning("Invalid UTF-8 trailing gap-log record in %s, leaving it untouched", path)
+        raise
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        quarantine()
+        return
+    if not isinstance(parsed, dict):
+        quarantine()
+        return
+    with open(path, "ab") as f:
+        f.write(b"\n")
+
+
 def _append_gap_line(line: str, path: Path) -> None:
     """Append one JSON Lines record (worker thread only)."""
     with _gap_log_exclusive(path):
+        _recover_trailing_gap_record(path)
         with open(path, "a", encoding="utf-8") as f:
             f.write(line + "\n")
 
@@ -171,56 +242,63 @@ def _unused_backup_path(legacy: Path) -> Path:
 def _migrate_legacy_gap_log(path: Path | None = None) -> int:
     """Convert a legacy `gap_log.json` array into append-only `gap_log.jsonl` entries.
 
-    Entries already present in the JSON Lines file are skipped, and the legacy file is
-    renamed to `gap_log.json.migrated` only after every entry has been appended, so a
-    failure never loses history. Returns the number of entries copied.
+    All reads happen under the exclusive lock so concurrent migrations cannot use a stale
+    snapshot. Entries already present in the JSON Lines file are skipped, and the legacy
+    file is renamed to `gap_log.json.migrated` only after every entry has been appended,
+    so a failure never loses history. Returns the number of entries copied.
     """
     target = GAP_LOG_PATH if path is None else Path(path)
     legacy = target.with_suffix(".json")
-    if legacy == target or not legacy.is_file():
+    if legacy == target:
         return 0
-    try:
-        with open(legacy, "r", encoding="utf-8") as f:
-            entries = json.load(f)
-    except (OSError, json.JSONDecodeError) as e:
-        logger.warning("Could not read legacy gap log %s, leaving it untouched: %s", legacy, e)
-        return 0
-    if not isinstance(entries, list):
-        logger.warning("Legacy gap log %s is not a JSON array, leaving it untouched", legacy)
-        return 0
-
-    existing: set[str] = set()
-    if target.is_file():
-        try:
-            with open(target, "r", encoding="utf-8") as f:
-                for raw in f:
-                    raw = raw.strip()
-                    if not raw:
-                        continue
-                    try:
-                        existing.add(json.dumps(json.loads(raw), ensure_ascii=False, default=str))
-                    except json.JSONDecodeError:
-                        existing.add(raw)
-        except OSError as e:
-            logger.warning("Could not read %s to check migrated entries: %s", target, e)
-            return 0
-
-    migrated = 0
     try:
         with _gap_log_exclusive(target):
+            if not legacy.is_file():
+                return 0
+            try:
+                with open(legacy, "r", encoding="utf-8") as f:
+                    entries = json.load(f)
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
+                logger.warning("Could not read legacy gap log %s, leaving it untouched: %s", legacy, e)
+                return 0
+            if not isinstance(entries, list):
+                logger.warning("Legacy gap log %s is not a JSON array, leaving it untouched", legacy)
+                return 0
+
+            _recover_trailing_gap_record(target)
+            existing: set[str] = set()
+            if target.is_file():
+                try:
+                    with open(target, "r", encoding="utf-8") as f:
+                        for raw in f:
+                            raw = raw.strip()
+                            if not raw:
+                                continue
+                            try:
+                                parsed = json.loads(raw)
+                                existing.add(
+                                    json.dumps(parsed, ensure_ascii=False, default=str, sort_keys=True)
+                                )
+                            except json.JSONDecodeError:
+                                existing.add(raw)
+                except (OSError, UnicodeDecodeError) as e:
+                    logger.warning("Could not read %s to check migrated entries: %s", target, e)
+                    return 0
+
+            migrated = 0
             with open(target, "a", encoding="utf-8") as f:
                 for entry in entries:
                     if not isinstance(entry, dict):
                         continue
-                    line = _gap_log_line(entry)
-                    if line in existing:
+                    key = json.dumps(entry, ensure_ascii=False, default=str, sort_keys=True)
+                    if key in existing:
                         continue
-                    f.write(line + "\n")
-                    existing.add(line)
+                    f.write(_gap_log_line(entry) + "\n")
+                    existing.add(key)
                     migrated += 1
             backup = _unused_backup_path(legacy)
             legacy.rename(backup)
-    except OSError as e:
+    except (OSError, UnicodeDecodeError) as e:
         logger.error("Could not finish migrating %s, leaving it in place: %s", legacy, e)
         return 0
     logger.info(

@@ -122,7 +122,15 @@ class Part:
 def words(text: str) -> list[str]:
     text = re.sub(r"([a-z])([A-Z])", r"\1 \2", text)  # OrgExplorer -> Org Explorer
     found = [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOP_WORDS and len(w) > 1]
-    return [w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in found]
+    result = []
+    for w in found:
+        normalized = w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
+        result.append(normalized)
+        if w.endswith("ies"):
+            candidate = w[:-3] + "y"
+            if candidate != normalized:
+                result.append(candidate)
+    return result
 
 
 def clean(markdown: str) -> str:

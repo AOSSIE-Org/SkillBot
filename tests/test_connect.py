@@ -33,12 +33,18 @@ from relay.server import Relay, clean_name
 from relay.store import Store
 
 
+_real = None
+
 def setUpModule():
     """No test here may reach this computer's real credential store, even by mistake."""
-    real = patch("app.config.keyring", Mock(get_password=Mock(side_effect=AssertionError("the real store")),
-                                            set_password=Mock(side_effect=AssertionError("the real store"))))
-    real.start()
-    unittest.addModuleCleanup(real.stop)
+    global _real
+    _real = patch("app.config.keyring", Mock(get_password=Mock(side_effect=AssertionError("the real store")),
+                                             set_password=Mock(side_effect=AssertionError("the real store"))))
+    _real.start()
+
+def tearDownModule():
+    if _real is not None:
+        _real.stop()
 
 
 class FakeSecrets(dict):

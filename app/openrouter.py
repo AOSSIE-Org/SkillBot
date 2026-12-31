@@ -6,6 +6,7 @@ from OpenRouter to this computer. It does not pass through the relay.
 
 import asyncio
 import base64
+import contextlib
 import hashlib
 import html
 import secrets
@@ -32,14 +33,26 @@ async def connect(session: aiohttp.ClientSession, open_browser, url: str = URL) 
     verifier, state = secrets.token_urlsafe(48), secrets.token_urlsafe(24)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     finished = asyncio.get_running_loop().create_future()
+    exchanging = False
 
     def page(title: str, text: str) -> web.Response:
         return web.Response(text=PAGE.format(html.escape(title), html.escape(text)), content_type="text/html")
 
+    def status_page() -> web.Response:
+        if finished.done() and not finished.cancelled() and finished.exception() is None:
+            return page("OpenRouter is already connected", "You can close this tab.")
+        return page("OpenRouter was not connected", "Go back to SkillBot to try again.")
+
     async def callback(request: web.Request) -> web.Response:
+        nonlocal exchanging
         code = request.query.get("code")
         if not code or finished.done() or not secrets.compare_digest(request.query.get("state", ""), state):
             return page("OpenRouter was not connected", "Go back to SkillBot to try again.")
+        if exchanging:
+            with contextlib.suppress(FriendlyError, asyncio.CancelledError):
+                await asyncio.shield(finished)
+            return status_page()
+        exchanging = True
         try:
             async with session.post(f"{url}/api/v1/auth/keys", json={
                     "code": code, "code_verifier": verifier, "code_challenge_method": "S256"}) as response:
@@ -47,7 +60,7 @@ async def connect(session: aiohttp.ClientSession, open_browser, url: str = URL) 
         except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError):
             key = None
         if finished.done():
-            return page("OpenRouter is already connected", "You can close this tab.")
+            return status_page()
         if not key:
             finished.set_exception(FriendlyError("OpenRouter didn't confirm the connection. Please try again."))
             return page("OpenRouter was not connected", "Go back to SkillBot to try again.")

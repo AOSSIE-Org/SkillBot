@@ -69,10 +69,13 @@ class CodeInDocsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(clean(f"Text\n\n\n<br>\n\n{block}\n\n\n<br>\n \nMore"), f"Text\n\n{block}\n\nMore")
 
     def test_inline_code_ends_with_its_paragraph(self) -> None:
-        for text in ("Run `cd\n2. <folder>` now.", "> Run `cd\n> <folder>` now.", "- > Run `cd\n  > <folder>` now."):
+        for text in ("Run `cd\n2. <folder>` now.", "> Run `cd\n> <folder>` now.", "- > Run `cd\n  > <folder>` now.",
+                     "Run `cd\n--to <folder>` now."):
             with self.subTest(text=text):
                 self.assertEqual(clean(text), text)
-        for start in ("A lone ` mark.\n> ", "1. A lone ` mark.\n2. ", "A lone ` mark.\n1. ", "A lone ` mark.\n# "):
+        for start in ("A lone ` mark.\n> ", "1. A lone ` mark.\n2. ", "A lone ` mark.\n1. ", "A lone ` mark.\n# ",
+                      "A lone ` mark.\n---\n", "A lone ` mark.\n===\n", "A lone ` mark.\n***\n",
+                      "A lone ` mark.\n_ _ _\n"):
             with self.subTest(start=start):
                 self.assertEqual(clean(f"{start}<b>Outside</b>, then `x`."), f"{start}Outside, then `x`.")
 

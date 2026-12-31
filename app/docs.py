@@ -138,8 +138,9 @@ MARKUP = re.compile(r"""
 LEAD = re.compile(r"(?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*")  # what can come before the text of a line
 LINE = re.compile(r"^.*$", re.MULTILINE)
 LIST_ITEM = re.compile(r" *(?:[-*+]|\d+[.)]) +")
-# What ends a paragraph without a blank line. A new numbered list only does if it starts with 1.
-NEW_BLOCK = re.compile(r" *(?:#{1,6} |[-*+] |1[.)] |`{3,}[^`]*$|~{3})")
+# What ends a paragraph without a blank line. A new numbered list only does if it starts with 1. The last part is
+# a line of --- or === (which makes a heading of the text above it), *** or ___.
+NEW_BLOCK = re.compile(r" *(?:#{1,6} |[-*+] |1[.)] |`{3,}[^`]*$|~{3}|(?:-+ *|=+ *|(?:\* *){3,}|(?:_ *){3,})$)")
 
 
 def indent(line: str) -> int:

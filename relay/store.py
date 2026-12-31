@@ -94,6 +94,8 @@ class Store:
         with self.db:
             for old in self.db.execute("SELECT guild_id FROM servers WHERE app_id = ?", (app_id,)).fetchall():
                 self.db.execute("DELETE FROM questions WHERE guild_id = ?", (old["guild_id"],))
+            # This server is moving from another app, so its questions were asked of that app.
+            self.db.execute("DELETE FROM questions WHERE guild_id = ?", (guild_id,))
             self.db.execute("DELETE FROM servers WHERE guild_id = ? OR app_id = ?", (guild_id, app_id))
             self.db.execute("INSERT INTO servers (guild_id, app_id, name, computer) VALUES (?, ?, ?, ?)",
                             (guild_id, app_id, name, computer))

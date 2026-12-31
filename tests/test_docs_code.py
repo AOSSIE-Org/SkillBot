@@ -1,6 +1,7 @@
 """Offline checks that code in the docs reaches the AI as it was written."""
 
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -44,6 +45,31 @@ class CodeInDocsTests(unittest.IsolatedAsyncioTestCase):
         text = (f"<p align=\"center\"><img src=\"logo.png\"/></p>\n{badge}\n<h1>Demo</h1>\n"
                 f"<!-- Hidden:\n```sh\nold <command>\n```\n-->\nA lone ` mark.\n\n<br>\n{FENCED}\n</details>")
         self.assertEqual(clean(text), f"Demo\n\nA lone ` mark.\n\n{FENCED}")
+
+    def test_an_unclosed_block_ends_with_its_quote_or_list_item(self) -> None:
+        outside = "![logo](x.png)Outside <b>hello</b>"
+        for start in ("> ```sh\n> cd <folder>\n\n", "- ```sh\n  cd <folder>\n\n",
+                      "1. Go:\n\n   ```sh\n   cd <folder>\n\n", "- One\n  - Two\n    ```sh\n    cd <folder>\n- "):
+            with self.subTest(start=start):
+                self.assertEqual(clean(f"{start}{outside}\n\n{FENCED}"), f"{start}Outside hello\n\n{FENCED}")
+
+    def test_only_the_same_marker_closes_a_block(self) -> None:
+        for block in ("```html\n```~\n<div>keep</div>\n```", "~~~html\n~~~`\n<div>keep</div>\n~~~~  "):
+            with self.subTest(block=block):
+                self.assertEqual(clean(f"{block}\n<br>outside"), f"{block}\noutside")
+
+    def test_an_escaped_backtick_starts_no_code(self) -> None:
+        self.assertEqual(clean(r"Write \` literally, remove <b>markup</b>, then `x`."),
+                         r"Write \` literally, remove markup, then `x`.")
+        for text in (r"An escaped backslash: \\`<b>`", r"Open `C:\` and `<folder>`"):
+            with self.subTest(text=text):
+                self.assertEqual(clean(text), text)
+
+    def test_many_backticks_do_not_slow_it_down(self) -> None:
+        text = " ".join("`" * count + "x" for count in range(1, 630))
+        start = time.perf_counter()
+        self.assertEqual(clean(text), text)
+        self.assertLess(time.perf_counter() - start, 1)  # it took over 3 seconds when each one was searched for
 
     async def test_the_ai_gets_commands_as_written(self) -> None:
         class ShowInput:

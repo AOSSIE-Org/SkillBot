@@ -3,7 +3,9 @@
 import asyncio
 import math
 import re
-from collections import Counter
+from bisect import bisect_right
+from collections import Counter, defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
@@ -125,25 +127,76 @@ def words(text: str) -> list[str]:
     return [w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in found]
 
 
-# Code comes first, so nothing inside it is taken for markup: <your-name> in a command is not a tag.
 MARKUP = re.compile(r"""
-    (?P<code>
-        # a code block, also in a list or a quote, up to its closing fence
-        ^(?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*(?P<fence>`{3,}(?=[^`\n]*$)|~{3,})
-        .*?(?:^[ \t>]*(?P=fence)[`~]*[ \t]*$|\Z)
-        # inline code, within one paragraph
-      | (?<!`)(?P<ticks>`+)(?!`)(?:(?!\n\s*\n).)+?(?<!`)(?P=ticks)(?!`)
-    )
+    ^(?P<lead>(?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*)(?P<fence>`{3,}(?=[^`\n]*$)|~{3,})    # a code block starts
+  | (?P<ticks>`+)                                 # inline code starts, or a lone backtick
+  | (?P<escaped>\\[\\`])                          # \\` is only a character
   | <!--.*?-->
   | \[?!\[[^\]]*\]\([^)]*\)(?:\]\([^)]*\))?       # an image, also inside a link
   | </?[a-zA-Z][a-zA-Z0-9-]*(?=[\s/>])[^>\n]*>    # a tag, but not a link like <https://example.org>
 """, re.DOTALL | re.MULTILINE | re.VERBOSE)
+LIST_ITEM = re.compile(r" *(?:[-*+]|\d+[.)]) +")
+# Inline code can't go on after a blank line, or into a heading, a list item or a code block.
+PARAGRAPH_END = re.compile(r"\n[ \t>]*(?:\n|#{1,6} |[-*+] |\d+[.)] |`{3}|~{3})")
+
+
+def indent(line: str) -> int:
+    return len(line) - len(line.lstrip())
+
+
+def open_items(items: list[int], text: str) -> list[int]:
+    """The list items that are still open after this text, as how far the text in each is indented."""
+    for line in text.replace(">", " ").expandtabs(4).splitlines():
+        if line.strip():
+            items = [i for i in items if i <= indent(line)]
+            if item := LIST_ITEM.match(line):
+                items.append(item.end())
+    return items
+
+
+def block_end(markdown: str, start: re.Match, item: int) -> int:
+    """Where a code block ends: after its closing fence, or together with the quote or list item it is in."""
+    fence, quotes = start["fence"], start["lead"].count(">")
+    first = markdown.find("\n", start.end()) + 1 or len(markdown)
+    for line in re.compile(r".*\n|.+").finditer(markdown, first):
+        in_quotes = line[0][:len(line[0]) - len(line[0].lstrip(" \t>"))].count(">")
+        text = line[0].replace(">", " ", quotes).expandtabs(4)
+        if in_quotes < quotes or (text.strip() and indent(text) < item):
+            return line.start()
+        if len(text.strip()) >= len(fence) and not text.strip().strip(fence[0]):
+            return line.end()
+    return len(markdown)
+
+
+def find_markup(markdown: str) -> Iterator[tuple[int, int]]:
+    """Where comments, images and HTML tags are. Code is skipped: <your-name> in a command is not a tag."""
+    runs = defaultdict(list)  # how many backticks -> where there are that many in a row
+    for run in re.finditer("`+", markdown):
+        runs[len(run[0])].append(run.start())
+    items, checked, pos = [], 0, 0
+    while found := MARKUP.search(markdown, pos):
+        pos = found.end()
+        if found["fence"]:
+            items = open_items(items, markdown[checked:pos])
+            pos = checked = block_end(markdown, found, items[-1] if items else 0)
+        elif found["ticks"]:
+            same = runs[len(found["ticks"])]
+            closing = bisect_right(same, found.start())
+            if closing < len(same):
+                end = same[closing] + len(found["ticks"])
+                if not PARAGRAPH_END.search(markdown, pos, end):
+                    pos = end
+        elif not found["escaped"]:
+            yield found.span()
 
 
 def clean(markdown: str) -> str:
     """Drop comments, images and HTML tags, which cost the model space and tell it nothing. Code stays."""
-    markdown = MARKUP.sub(lambda found: found["code"] or "", markdown)
-    return re.sub(r"\n\s*\n+", "\n\n", markdown).strip()
+    kept, pos = [], 0
+    for start, end in find_markup(markdown):
+        kept.append(markdown[pos:start])
+        pos = end
+    return re.sub(r"\n\s*\n+", "\n\n", "".join(kept) + markdown[pos:]).strip()
 
 
 def split(markdown: str) -> list[str]:

@@ -107,17 +107,19 @@ class Config(dict):
     def __init__(self, folder: Path):
         super().__init__()
         self.path = folder / "settings.json"
+        self._lock = threading.Lock()
         try:
             self.update(json.loads(self.path.read_text(encoding="utf-8")))
         except (FileNotFoundError, ValueError):
             pass
 
     def save(self, **changes) -> None:
-        self.update(changes)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = self.path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(self, indent=2), encoding="utf-8")
-        os.replace(temporary, self.path)
+        with self._lock:
+            self.update(changes)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self.path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(self, indent=2), encoding="utf-8")
+            os.replace(temporary, self.path)
 
 
 def remove_everything() -> bool:

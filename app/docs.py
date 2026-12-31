@@ -135,13 +135,19 @@ MARKUP = re.compile(r"""
   | \[?!\[[^\]]*\]\([^)]*\)(?:\]\([^)]*\))?       # an image, also inside a link
   | </?[a-zA-Z][a-zA-Z0-9-]*(?=[\s/>])[^>\n]*>    # a tag, but not a link like <https://example.org>
 """, re.DOTALL | re.MULTILINE | re.VERBOSE)
+LEAD = re.compile(r"(?:[ \t>]|[-*+][ \t]|\d+[.)][ \t])*")  # what can come before the text of a line
+LINE = re.compile(r"^.*$", re.MULTILINE)
 LIST_ITEM = re.compile(r" *(?:[-*+]|\d+[.)]) +")
-# Inline code can't go on after a blank line, or into a heading, a list item or a code block.
-PARAGRAPH_END = re.compile(r"\n[ \t>]*(?:\n|#{1,6} |[-*+] |\d+[.)] |`{3}|~{3})")
+# What ends a paragraph without a blank line. A new numbered list only does if it starts with 1.
+NEW_BLOCK = re.compile(r" *(?:#{1,6} |[-*+] |1[.)] |`{3,}[^`]*$|~{3})")
 
 
 def indent(line: str) -> int:
     return len(line) - len(line.lstrip())
+
+
+def quote_depth(line: str) -> int:
+    return line[:len(line) - len(line.lstrip(" \t>"))].count(">")
 
 
 def open_items(items: list[int], text: str) -> list[int]:
@@ -154,49 +160,72 @@ def open_items(items: list[int], text: str) -> list[int]:
     return items
 
 
-def block_end(markdown: str, start: re.Match, item: int) -> int:
-    """Where a code block ends: after its closing fence, or together with the quote or list item it is in."""
-    fence, quotes = start["fence"], start["lead"].count(">")
-    first = markdown.find("\n", start.end()) + 1 or len(markdown)
-    for line in re.compile(r".*\n|.+").finditer(markdown, first):
-        in_quotes = line[0][:len(line[0]) - len(line[0].lstrip(" \t>"))].count(">")
-        text = line[0].replace(">", " ", quotes).expandtabs(4)
-        if in_quotes < quotes or (text.strip() and indent(text) < item):
+def paragraph_end(markdown: str, pos: int, item: int) -> int:
+    """Where the paragraph around this place ends. Inline code can't go on after that."""
+    quotes = LEAD.match(markdown, markdown.rfind("\n", 0, pos) + 1)[0].count(">")
+    for line in LINE.finditer(markdown, markdown.find("\n", pos) + 1 or len(markdown)):
+        depth = quote_depth(line[0])
+        text = line[0].replace(">", " ", depth).expandtabs(4)
+        next_item = indent(text) < item and LIST_ITEM.match(text)
+        if not text.strip() or depth > quotes or next_item or NEW_BLOCK.match(text):
             return line.start()
-        if len(text.strip()) >= len(fence) and not text.strip().strip(fence[0]):
-            return line.end()
     return len(markdown)
 
 
-def find_markup(markdown: str) -> Iterator[tuple[int, int]]:
-    """Where comments, images and HTML tags are. Code is skipped: <your-name> in a command is not a tag."""
+def block_end(markdown: str, start: re.Match, item: int) -> int:
+    """Where a code block ends: after its closing fence, or together with the quote or list item it is in."""
+    fence, quotes = start["fence"], start["lead"].count(">")
+    lead = start["lead"].expandtabs(4)
+    inside = max(item, lead.rfind(">") + 2 if quotes else 0)
+    deepest = max(inside + 3, indent(lead.replace(">", " ") + fence))  # further in, a fence is part of the code
+    end = LINE.match(markdown, start.start()).end()
+    for line in LINE.finditer(markdown, end + 1):
+        text = line[0].replace(">", " ", quotes).expandtabs(4)
+        if quote_depth(line[0]) < quotes or (text.strip() and indent(text) < item):
+            return end
+        if len(text.strip()) >= len(fence) and not text.strip().strip(fence[0]) and indent(text) <= deepest:
+            return line.end()
+        if text.strip():
+            end = line.end()
+    return len(markdown)
+
+
+def find_markup(markdown: str) -> Iterator[tuple[int, int, bool]]:
+    """Where comments, images and HTML tags are (False), and code blocks (True). Tags in code are not markup."""
     runs = defaultdict(list)  # how many backticks -> where there are that many in a row
     for run in re.finditer("`+", markdown):
         runs[len(run[0])].append(run.start())
-    items, checked, pos = [], 0, 0
+    items, checked, pos, paragraph = [], 0, 0, 0
     while found := MARKUP.search(markdown, pos):
         pos = found.end()
-        if found["fence"]:
+        if found["fence"] or (found["ticks"] and pos > paragraph):
             items = open_items(items, markdown[checked:pos])
-            pos = checked = block_end(markdown, found, items[-1] if items else 0)
+            checked = markdown.rfind("\n", 0, pos) + 1
+        item = items[-1] if items else 0
+        if found["fence"]:
+            pos = checked = block_end(markdown, found, item)
+            yield found.start(), pos, True
         elif found["ticks"]:
+            if pos > paragraph:
+                paragraph = paragraph_end(markdown, pos, item)
             same = runs[len(found["ticks"])]
             closing = bisect_right(same, found.start())
-            if closing < len(same):
-                end = same[closing] + len(found["ticks"])
-                if not PARAGRAPH_END.search(markdown, pos, end):
-                    pos = end
+            if closing < len(same) and same[closing] < paragraph:
+                pos = same[closing] + len(found["ticks"])
         elif not found["escaped"]:
-            yield found.span()
+            yield *found.span(), False
 
 
 def clean(markdown: str) -> str:
-    """Drop comments, images and HTML tags, which cost the model space and tell it nothing. Code stays."""
-    kept, pos = [], 0
-    for start, end in find_markup(markdown):
-        kept.append(markdown[pos:start])
+    """Drop comments, images, HTML tags and extra blank lines, which only cost the model space. Code stays."""
+    done, text, pos = "", "", 0
+    for start, end, is_code in [*find_markup(markdown), (len(markdown), len(markdown), True)]:
+        text += markdown[pos:start]
+        if is_code:
+            done += re.sub(r"\n\s*\n+", "\n\n", text) + markdown[start:end]
+            text = ""
         pos = end
-    return re.sub(r"\n\s*\n+", "\n\n", "".join(kept) + markdown[pos:]).strip()
+    return done.strip()
 
 
 def split(markdown: str) -> list[str]:

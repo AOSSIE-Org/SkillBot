@@ -58,6 +58,24 @@ class CodeInDocsTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(block=block):
                 self.assertEqual(clean(f"{block}\n<br>outside"), f"{block}\noutside")
 
+    def test_a_marker_that_is_indented_too_far_closes_nothing(self) -> None:
+        for block in ("```html\n    ```\n<div>keep</div>\n```", "- ```html\n      ```\n  <div>keep</div>\n     ```",
+                      "> ```html\n>     ```\n> <div>keep</div>\n>    ```"):
+            with self.subTest(block=block):
+                self.assertEqual(clean(f"{block}\n<br>outside"), f"{block}\noutside")
+
+    def test_blank_lines_are_only_dropped_outside_code(self) -> None:
+        block = "```python\na = 1\n\n\n    \ndef f(): ...\n```"
+        self.assertEqual(clean(f"Text\n\n\n<br>\n\n{block}\n\n\n<br>\n \nMore"), f"Text\n\n{block}\n\nMore")
+
+    def test_inline_code_ends_with_its_paragraph(self) -> None:
+        for text in ("Run `cd\n2. <folder>` now.", "> Run `cd\n> <folder>` now.", "- > Run `cd\n  > <folder>` now."):
+            with self.subTest(text=text):
+                self.assertEqual(clean(text), text)
+        for start in ("A lone ` mark.\n> ", "1. A lone ` mark.\n2. ", "A lone ` mark.\n1. ", "A lone ` mark.\n# "):
+            with self.subTest(start=start):
+                self.assertEqual(clean(f"{start}<b>Outside</b>, then `x`."), f"{start}Outside, then `x`.")
+
     def test_an_escaped_backtick_starts_no_code(self) -> None:
         self.assertEqual(clean(r"Write \` literally, remove <b>markup</b>, then `x`."),
                          r"Write \` literally, remove markup, then `x`.")

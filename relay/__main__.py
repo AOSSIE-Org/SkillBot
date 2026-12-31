@@ -70,28 +70,41 @@ async def main() -> None:
 
     url, listen, port, data = place()
     door = reserve(listen, port)
-    store = Store(str(data / "relay.db"))
-    bot = SkillBotDiscord(store)
-    bot.relay = Relay(store, client_id, secret, url, bot)
-    runner = web.AppRunner(bot.relay.web_app(), access_log=None)  # addresses contain one-time codes
-    await runner.setup()
-    site = web.SockSite(runner, door)
-
-    async def open_when_ready() -> None:
-        # Before this, channel lists are empty and answers can't be posted. Apps keep retrying.
-        await bot.wait_until_ready()
-        await site.start()
-        logger.info("Ready for apps at %s", url)
+    store: Store | None = None
+    runner: web.AppRunner | None = None
+    opener: asyncio.Task[None] | None = None
+    runner_setup = False
 
     try:
+        store = Store(str(data / "relay.db"))
+        bot = SkillBotDiscord(store)
+        bot.relay = Relay(store, client_id, secret, url, bot)
+        runner = web.AppRunner(bot.relay.web_app(), access_log=None)  # addresses contain one-time codes
+        await runner.setup()
+        runner_setup = True
+        site = web.SockSite(runner, door)
+
+        async def open_when_ready() -> None:
+            # Before this, channel lists are empty and answers can't be posted. Apps keep retrying.
+            await bot.wait_until_ready()
+            await site.start()
+            logger.info("Ready for apps at %s", url)
+
         async with bot:
             await bot.login(token)
-            await asyncio.gather(bot.connect(), open_when_ready())
+            opener = asyncio.create_task(open_when_ready())
+            await bot.connect()
     except discord.LoginFailure:
         sys.exit("Discord rejected DISCORD_BOT_TOKEN. Copy it again from the Developer Portal, Bot page.")
     finally:
-        await runner.cleanup()
+        if opener is not None:
+            opener.cancel()
+            await asyncio.gather(opener, return_exceptions=True)
+        if runner_setup and runner is not None:
+            await runner.cleanup()
         door.close()
+        if store is not None:
+            store.db.close()
 
 
 async def keep_running() -> None:

@@ -298,16 +298,24 @@ class Service:
                     self.state["ollama"] = {"status": "off"}  # check_ollama() sees what it can do
                     return True
                 await asyncio.sleep(1)
+        except FriendlyError:
+            self.state["ollama"] = {"status": "missing"}
+            raise
         except OSError:
             logger.exception("Ollama could not be started")
-        self.state["ollama"] = {"status": "stopped"}
+        finally:
+            if self.state["ollama"]["status"] == "starting":
+                self.state["ollama"] = {"status": "stopped"}
         return False
 
     async def wake_ollama(self) -> None:
         """Start Ollama when it is needed: its own automatic start can be switched off."""
         if self.config.get("ai") == "ollama" and self.state["ollama"]["status"] == "stopped":
-            if await self.start_ollama():
-                await self.check_ollama()
+            try:
+                if await self.start_ollama():
+                    await self.check_ollama()
+            except FriendlyError as e:
+                logger.warning("Could not wake Ollama: %s", e)
 
     def choose_ai(self, name: str | None, **more) -> None:
         self.config.save(ai=name, **more)

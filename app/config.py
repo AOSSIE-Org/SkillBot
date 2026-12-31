@@ -116,10 +116,20 @@ class Config(dict):
     def save(self, **changes) -> None:
         with self._lock:
             self.update(changes)
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            temporary = self.path.with_suffix(".tmp")
-            temporary.write_text(json.dumps(self, indent=2), encoding="utf-8")
-            os.replace(temporary, self.path)
+            self._write()
+
+    def remove(self, name: str) -> None:
+        """Remove a setting and save, if it is there."""
+        with self._lock:
+            if name in self:
+                del self[name]
+                self._write()
+
+    def _write(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(self, indent=2), encoding="utf-8")
+        os.replace(temporary, self.path)
 
 
 def remove_everything() -> bool:

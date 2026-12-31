@@ -166,14 +166,12 @@ class Service:
             await asyncio.to_thread(self.secrets.set, "relay", old)
         except StoreProblem:
             return old
-        del self.config["token"]
-        self.config.save()
+        self.config.remove("token")
         return old
 
     async def forget_token(self) -> None:
         self.token = None
-        if self.config.pop("token", None):
-            self.config.save()
+        self.config.remove("token")
         await asyncio.to_thread(self.secrets.delete, "relay")
 
     async def on_message(self, data: dict) -> None:

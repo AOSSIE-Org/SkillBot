@@ -77,7 +77,8 @@ class DocsBudgetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             for repo_name, text in (
                 ("Bodie", "# Bodie\nOverview."),
-                ("BodyTool", "# BodyTool\nBuild steps."),
+                ("BodyTool", "Setup manual."),
+                ("CodeSelfies", "# CodeSelfies\nSetup manual."),
                 ("CaddyDoc", "# CaddyDoc\nA caddy guide."),
                 ("CaddieOnly", "# CaddieOnly\nA caddie guide."),
                 ("CaddieTwo", "# CaddieTwo\nA caddie guide."),
@@ -93,6 +94,7 @@ class DocsBudgetTests(unittest.TestCase):
                 [
                     {"name": "Bodie", "branch": "main"},
                     {"name": "BodyTool", "branch": "main"},
+                    {"name": "CodeSelfies", "branch": "main"},
                     {"name": "CaddyDoc", "branch": "main"},
                     {"name": "CaddieOnly", "branch": "main"},
                     {"name": "CaddieTwo", "branch": "main"},
@@ -100,6 +102,7 @@ class DocsBudgetTests(unittest.TestCase):
                     {"name": "TokenTwo", "branch": "main"},
                 ],
             )
+            self.assertEqual(docs.find("codeselfie")[0].repo, "CodeSelfies")
             results = docs.find("How do I use BodyTool?")
             self.assertEqual(results[0].repo, "BodyTool")
             self.assertNotIn("Bodie", [part.repo for part in results[:1]])

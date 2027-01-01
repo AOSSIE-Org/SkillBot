@@ -5,6 +5,7 @@ import math
 import re
 from collections import Counter
 from dataclasses import dataclass
+from itertools import product
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -216,10 +217,24 @@ class Docs:
         asked_groups = {frozenset(_word_variants(w)) for w in asked_words}
         joined = "".join(re.findall(r"[a-z0-9]+", question.lower()))
         joined_norm = "".join(asked_words)
-        named = {repo for repo, name in self.names.items()
-                 if name and (set(name) <= asked
-                              or (len("".join(name)) > 5
-                                  and ("".join(name) in joined or "".join(name) in joined_norm)))}
+        named = set()
+        for repo, name in self.names.items():
+            if not name:
+                continue
+            if set(name) <= asked:
+                named.add(repo)
+                continue
+            if len("".join(name)) > 5:
+                if sum(len(_word_variants(w)) > 1 for w in name) <= 4:
+                    joined_forms = ("".join(combo) for combo in product(*(_word_variants(w) for w in name)))
+                else:
+                    joined_forms = (
+                        "".join((*name[:i], variant, *name[i + 1 :]))
+                        for i, w in enumerate(name)
+                        for variant in _word_variants(w)
+                    )
+                if any(form in joined or form in joined_norm for form in joined_forms):
+                    named.add(repo)
         # "Social Share Button" names SocialShareButton, not a shorter repository called Social.
         name_variants = {
             r: {frozenset(_word_variants(w)) for w in self.names[r]} for r in named

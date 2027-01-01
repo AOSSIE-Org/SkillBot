@@ -5,6 +5,7 @@ import math
 import re
 from collections import Counter
 from dataclasses import dataclass
+from itertools import product
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -19,6 +20,7 @@ NAME = re.compile(r"[A-Za-z0-9_.-]{1,100}")
 FULLWIDTH_ASCII = {ord("！") + i: ord("!") + i for i in range(94)}
 STOP_WORDS = set("a an and are as at be by can do does for from how i in is it me my of on or please "
                  "should tell that the this to use we what when where which who why will with you your".split())
+IE_NOUN_PLURALS = frozenset({"brownies", "calories", "cookies", "movies", "series", "species", "zombies"})
 
 
 class FriendlyError(Exception):
@@ -122,7 +124,15 @@ class Part:
 def words(text: str) -> list[str]:
     text = re.sub(r"([a-z])([A-Z])", r"\1 \2", text)  # OrgExplorer -> Org Explorer
     found = [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOP_WORDS and len(w) > 1]
-    return [w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in found]
+    tokens = []
+    for w in found:
+        if len(w) > 4 and w.endswith("ies") and w[-4] not in "aeiou" and w not in IE_NOUN_PLURALS:
+            tokens.append(w[:-3] + "y")
+        elif len(w) > 3 and w.endswith("s") and not w.endswith("ss"):
+            tokens.append(w[:-1])
+        else:
+            tokens.append(w)
+    return tokens
 
 
 def clean(markdown: str) -> str:
@@ -172,6 +182,15 @@ def split(markdown: str) -> list[str]:
     return parts
 
 
+def _word_variants(word: str) -> tuple[str, ...]:
+    """Return -ie / -y stem equivalents so -ies plurals match either singular form."""
+    if len(word) > 3 and word.endswith("ie") and word[-3] not in "aeiou":
+        return (word, word[:-2] + "y")
+    if len(word) > 2 and word.endswith("y") and word[-2] not in "aeiou":
+        return (word, word[:-1] + "ie")
+    return (word,)
+
+
 class Docs:
     def __init__(self, folder: Path, owner: str, repos: list[dict]):
         self.parts: list[Part] = []
@@ -193,20 +212,53 @@ class Docs:
         # Use the same spelling for BM25 and repository matching. Keep visible separators.
         question = question.translate(FULLWIDTH_ASCII)
         question = re.sub(r"(?<=[a-zA-Z0-9])\u200b+(?=[a-zA-Z0-9])", "", question)
-        asked = set(words(question))
+        asked_words = words(question)
+        asked = {variant for w in asked_words for variant in _word_variants(w)}
+        asked_groups = {frozenset(_word_variants(w)) for w in asked_words}
         joined = "".join(re.findall(r"[a-z0-9]+", question.lower()))
-        named = {repo for repo, name in self.names.items()
-                 if name and (set(name) <= asked or (len("".join(name)) > 5 and "".join(name) in joined))}
+        joined_norm = "".join(asked_words)
+        named = set()
+        for repo, name in self.names.items():
+            if not name:
+                continue
+            if set(name) <= asked:
+                named.add(repo)
+                continue
+            if len("".join(name)) > 5:
+                if sum(len(_word_variants(w)) > 1 for w in name) <= 4:
+                    joined_forms = ("".join(combo) for combo in product(*(_word_variants(w) for w in name)))
+                else:
+                    joined_forms = (
+                        "".join((*name[:i], variant, *name[i + 1 :]))
+                        for i, w in enumerate(name)
+                        for variant in _word_variants(w)
+                    )
+                if any(form in joined or form in joined_norm for form in joined_forms):
+                    named.add(repo)
         # "Social Share Button" names SocialShareButton, not a shorter repository called Social.
-        named = {r for r in named if not any(set(self.names[r]) < set(self.names[o]) for o in named)}
+        name_variants = {
+            r: {frozenset(_word_variants(w)) for w in self.names[r]} for r in named
+        }
+        named = {
+            r for r in named if not any(name_variants[r] < name_variants[o] for o in named)
+        }
+        group_seen = {
+            variants: sum(1 for c in self.counts if any(w in c for w in variants))
+            for variants in asked_groups
+        }
 
         ranked = []
         for i, count in enumerate(self.counts):
             score = 0.0
-            for word in asked & count.keys():
-                rarity = math.log(1 + (len(self.parts) - self.seen_in[word] + 0.5) / (self.seen_in[word] + 0.5))
-                score += rarity * count[word] * 2.2 / (
-                    count[word] + 1.2 * (0.25 + 0.75 * self.lengths[i] / self.average))
+            for variants in asked_groups:
+                matched = [w for w in variants if w in count]
+                if not matched:
+                    continue
+                term_count = sum(count[w] for w in matched)
+                doc_freq = group_seen[variants]
+                rarity = math.log(1 + (len(self.parts) - doc_freq + 0.5) / (doc_freq + 0.5))
+                score += rarity * term_count * 2.2 / (
+                    term_count + 1.2 * (0.25 + 0.75 * self.lengths[i] / self.average))
             if self.parts[i].repo in named:
                 score = (score + 1) * 3
             if score:

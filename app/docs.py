@@ -45,7 +45,7 @@ def cache_case_sensitive(folder: Path) -> bool | None:
             _CASE_SENSITIVITY[key] = not probe.with_name("skillbotcaseprobe").exists()
     except OSError:
         # Unknown filesystems are handled conservatively: skip case-variant groups.
-        _CASE_SENSITIVITY[key] = None
+        return None
     return _CASE_SENSITIVITY[key]
 
 

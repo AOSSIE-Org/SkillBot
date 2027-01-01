@@ -26,7 +26,7 @@ from aiohttp import web
 from app import openrouter
 from app.ai import NOT_FOUND, write_answer
 from app.config import Config, Secrets, StoreProblem
-from app.docs import Docs, FriendlyError, Part, copy_docs, list_repos, parse_github, split
+from app.docs import Docs, FriendlyError, Part, cache_case_sensitive, copy_docs, list_repos, parse_github, split
 from app.service import Service
 from relay.__main__ import keep_running, manage, place, reserve
 from relay.discord_bot import SkillBotDiscord
@@ -853,6 +853,26 @@ class ConnectTests(unittest.IsolatedAsyncioTestCase):
                 "https://github.com/Org/Guide/blob/main/readme.md",
             },
         )
+
+    async def test_case_sensitivity_probe_retries_after_temporary_error(self) -> None:
+        """Retries a failed filesystem probe and caches the later successful result."""
+        folder = self.folder / "case-sensitivity-retry"
+        create_temporary_directory = tempfile.TemporaryDirectory
+
+        with patch(
+            "app.docs.tempfile.TemporaryDirectory",
+            side_effect=OSError("temporary probe failure"),
+        ) as temporary_directory:
+            self.assertIsNone(cache_case_sensitive(folder))
+            self.assertEqual(temporary_directory.call_count, 1)
+
+            temporary_directory.side_effect = create_temporary_directory
+            result = cache_case_sensitive(folder)
+            self.assertIsInstance(result, bool)
+            self.assertEqual(temporary_directory.call_count, 2)
+
+            self.assertIs(cache_case_sensitive(folder), result)
+            self.assertEqual(temporary_directory.call_count, 2)
 
     async def test_preferred_document_variant_removes_obsolete_cached_variant(self) -> None:
         """Keeps the preferred spelling and removes an obsolete cached alternative."""

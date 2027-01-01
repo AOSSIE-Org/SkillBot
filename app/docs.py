@@ -15,6 +15,7 @@ import aiohttp
 DOC_FILES = ["README.md", "Readme.md", "readme.md", "CONTRIBUTING.md", "contributing.md",
              "SETUP.md", "FAQ.md", ".github/CONTRIBUTING.md",
              "docs/README.md", "docs/setup.md", "docs/installation.md"]
+_CASE_SENSITIVITY: dict[str, bool | None] = {}
 MAX_FILE_BYTES = 200_000
 CHUNK_CHARS = 1200
 NAME = re.compile(r"[A-Za-z0-9_.-]{1,100}")
@@ -26,6 +27,31 @@ STOP_WORDS = set("a an and are as at be by can do does for from how i in is it m
 
 class FriendlyError(Exception):
     """A problem whose message is written for the person using the app."""
+
+
+def cache_case_sensitive(folder: Path) -> bool | None:
+    """Probe and cache whether the filesystem containing the docs cache distinguishes case."""
+    try:
+        key = os.path.realpath(folder)
+    except OSError:
+        return None
+    if key in _CASE_SENSITIVITY:
+        return _CASE_SENSITIVITY[key]
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".skillbot-case-", dir=folder) as directory:
+            probe = Path(directory) / "SkillBotCaseProbe"
+            probe.touch(exist_ok=False)
+            _CASE_SENSITIVITY[key] = not probe.with_name("skillbotcaseprobe").exists()
+    except OSError:
+        # Unknown filesystems are handled conservatively: skip case-variant groups.
+        _CASE_SENSITIVITY[key] = None
+    return _CASE_SENSITIVITY[key]
+
+
+def _group_key(name: str, case_sensitive: bool | None) -> str:
+    """Return a filename-group key; unknown filesystems retain exact spelling."""
+    return name if case_sensitive is not False else name.casefold()
 
 
 # --- GitHub ---------------------------------------------------------------------------------
@@ -80,6 +106,7 @@ async def list_repos(session: aiohttp.ClientSession, address: str,
 async def copy_docs(session: aiohttp.ClientSession, owner: str, repos: list[dict], folder: Path,
                     progress=lambda done, total: None, raw: str = "https://raw.githubusercontent.com") -> int:
     """Copy each repository's docs into folder/<owner>/<repo>/. Returns how many files exist now."""
+    case_sensitive = cache_case_sensitive(folder)
     limit = asyncio.Semaphore(8)
     done = 0
 
@@ -100,42 +127,99 @@ async def copy_docs(session: aiohttp.ClientSession, owner: str, repos: list[dict
             return bytes(content[:MAX_FILE_BYTES])
 
     def cache_key(path: Path) -> str:
-        return os.path.normcase(os.path.abspath(path))
+        key = os.path.abspath(path)
+        return key if case_sensitive is not False else key.casefold()
+
+    def cached_variants(repo: dict, names: list[str]) -> list[Path]:
+        repo_folder = folder / owner / repo["name"]
+        group_keys = {_group_key(name, case_sensitive) for name in names}
+        if not repo_folder.is_dir():
+            return []
+        return [path for path in repo_folder.rglob("*") if path.is_file()
+                and path.relative_to(repo_folder).as_posix() in DOC_FILES
+                and _group_key(path.relative_to(repo_folder).as_posix(), case_sensitive) in group_keys]
 
     def remove_cached_variants(repo: dict, names: list[str]) -> None:
-        removed = set()
-        for name in names:
-            path = folder / owner / repo["name"] / name
-            key = cache_key(path)
-            if key not in removed:
-                path.unlink(missing_ok=True)
-                removed.add(key)
+        if case_sensitive is None and len(names) > 1:
+            return  # Without a successful probe, do not delete a possibly independent spelling.
+        for path in cached_variants(repo, names):
+            path.unlink(missing_ok=True)
 
     def save_file(repo: dict, name: str, content: bytes, names: list[str]) -> None:
         path = folder / owner / repo["name"] / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = None
+        temporary: Path | None = None
+        backups: list[tuple[Path, Path]] = []
         try:
-            with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".skillbot-", delete=False) as file:
+            file = tempfile.NamedTemporaryFile(dir=path.parent, prefix=".skillbot-download-", delete=False)
+            temporary = Path(file.name)  # Track the path before a write or close can fail.
+            with file:
                 file.write(content)
-                temporary = Path(file.name)
-            # Removing case aliases before the rename also replaces the directory-entry spelling on Windows.
-            remove_cached_variants(repo, names)
+
+            seen = set()
+            for cached in cached_variants(repo, names):
+                key = cache_key(cached)
+                if key in seen:
+                    continue
+                seen.add(key)
+                descriptor, backup_name = tempfile.mkstemp(dir=cached.parent, prefix=".skillbot-backup-")
+                backup = Path(backup_name)
+                try:
+                    os.close(descriptor)
+                    os.replace(cached, backup)
+                except BaseException:
+                    try:
+                        os.close(descriptor)
+                    except OSError:
+                        pass
+                    try:
+                        if backup.exists() and not cached.exists():
+                            os.replace(backup, cached)
+                        else:
+                            backup.unlink(missing_ok=True)
+                    except OSError:
+                        # Keep the backup if the move may have preserved the only valid copy.
+                        pass
+                    raise
+                backups.append((backup, cached))
+
             os.replace(temporary, path)
-        finally:
+            temporary = None
+        except BaseException:
+            for backup, original in reversed(backups):
+                try:
+                    if backup.exists():
+                        os.replace(backup, original)
+                except OSError:
+                    # Leave an unrestored backup in place as a recoverable copy.
+                    pass
             if temporary is not None:
-                temporary.unlink(missing_ok=True)
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            raise
+
+        for backup, _ in backups:
+            backup.unlink(missing_ok=True)
 
     async def copy_group(repo: dict, names: list[str]) -> int:
+        if case_sensitive is None and len(names) > 1:
+            # A failed probe cannot safely distinguish aliases from independent files.
+            return int(bool(cached_variants(repo, names)))
+        transient_failure = False
         for name in names:
             result = await copy_file(repo, name)
             if isinstance(result, bytes):
                 save_file(repo, name, result, names)
                 return 1
             if result is None:
-                return int(any((folder / owner / repo["name"] / candidate).is_file() for candidate in names))
+                transient_failure = True
 
-        # Only confirmed 404s remove cached variants; transient failures leave them intact.
+        if transient_failure:
+            return int(bool(cached_variants(repo, names)))
+
+        # Only confirmed 404s for every spelling remove cached variants.
         remove_cached_variants(repo, names)
         return 0
 
@@ -143,7 +227,8 @@ async def copy_docs(session: aiohttp.ClientSession, owner: str, repos: list[dict
         nonlocal done
         groups = {}
         for name in DOC_FILES:
-            groups.setdefault(os.path.normcase(name), []).append(name)
+            key = name.casefold() if case_sensitive is None else _group_key(name, case_sensitive)
+            groups.setdefault(key, []).append(name)
         results = await asyncio.gather(*(copy_group(repo, names) for names in groups.values()))
         done += 1
         progress(done, len(repos))
@@ -217,6 +302,7 @@ def split(markdown: str) -> list[str]:
 class Docs:
     def __init__(self, folder: Path, owner: str, repos: list[dict]):
         self.parts: list[Part] = []
+        case_sensitive = cache_case_sensitive(folder)
         for repo in repos:
             repo_folder = folder / owner / repo["name"]
             paths = repo_folder.rglob("*") if repo_folder.is_dir() else ()
@@ -229,7 +315,7 @@ class Docs:
                     cached[name] = path
             seen_groups = set()
             for name in DOC_FILES:
-                group = os.path.normcase(name)
+                group = _group_key(name, case_sensitive)
                 if group in seen_groups or name not in cached:
                     continue
                 seen_groups.add(group)

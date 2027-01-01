@@ -43,7 +43,6 @@ class Service:
         self.docs_version = 0
         self.docs_lock = asyncio.Lock()
         self.refreshing: asyncio.Task | None = None
-        self._replaced_refreshes: set[asyncio.Task] = set()
         self.socket: aiohttp.ClientWebSocketResponse | None = None
         self.questions: asyncio.Queue = asyncio.Queue()
         self.known: set[int] = set()  # questions received and not yet delivered
@@ -251,8 +250,6 @@ class Service:
         """Cancel any in-flight docs refresh and start a new one."""
         prev = self.refreshing
         if prev and not prev.done():
-            self._replaced_refreshes.add(prev)
-            prev.add_done_callback(self._replaced_refreshes.discard)
             prev.cancel()
         task = asyncio.create_task(self.refresh_docs())
         task.add_done_callback(self._handle_refresh_done)
@@ -270,12 +267,12 @@ class Service:
                     await asyncio.sleep(1)
                 task = self.start_refresh()
                 try:
-                    await task
+                    await asyncio.wait({task})
                 except asyncio.CancelledError:
-                    was_replaced = task in self._replaced_refreshes
-                    self._replaced_refreshes.discard(task)
-                    if not was_replaced:
-                        raise
+                    task.cancel()
+                    raise
+                if not task.cancelled():
+                    task.result()
             await asyncio.sleep(REFRESH_DOCS_SECONDS)
 
     async def refresh_docs(self) -> None:

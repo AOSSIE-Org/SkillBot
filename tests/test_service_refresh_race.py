@@ -166,12 +166,64 @@ class ServiceRefreshRaceTests(unittest.TestCase):
                         self.assertEqual(svc.docs["repos"], ["RepoNew"])
                         self.assertEqual(svc.state["docs"]["files"], 1)
 
+                        self.assertFalse(fresh_loop.done())
                         fresh_loop.cancel()
                         with self.assertRaises(asyncio.CancelledError):
                             await fresh_loop
                         fresh_loop = None
                     finally:
                         release_fresh.set()
+                        pending = [
+                            t for t in (fresh_loop, svc.refreshing)
+                            if t is not None and not t.done()
+                        ]
+                        for t in pending:
+                            t.cancel()
+                        if pending:
+                            await asyncio.gather(*pending, return_exceptions=True)
+
+        asyncio.run(scenario())
+
+    def test_keep_docs_fresh_cancellation_not_swallowed_after_replacement(self) -> None:
+        """Cancelling keep_docs_fresh() after start_refresh() replaces its task must still cancel the loop."""
+        async def scenario() -> None:
+            with tempfile.TemporaryDirectory() as tmp:
+                svc = Service(Path(tmp), "http://localhost", secrets={})
+                svc.config.save(owner="AOSSIE-Org", repos=[{"name": "SkillBot", "branch": "main"}])
+                svc.state["online"] = True
+                svc.session = object()
+                started, release = asyncio.Event(), asyncio.Event()
+
+                async def fake_copy_docs(
+                    session: Any,
+                    owner: str,
+                    repos: list[dict[str, str]],
+                    folder: Path,
+                    progress: Callable[[int, int], None],
+                ) -> int:
+                    started.set()
+                    await release.wait()
+                    return len(repos)
+
+                def fake_docs(folder: Path, owner: str, repos: list[dict[str, str]]) -> FakeDocs:
+                    return FakeDocs(owner=owner, repos=[r["name"] for r in repos])
+
+                fresh_loop: asyncio.Task[Any] | None = None
+                with (
+                    patch("app.service.copy_docs", side_effect=fake_copy_docs),
+                    patch("app.service.Docs", side_effect=fake_docs),
+                ):
+                    try:
+                        fresh_loop = asyncio.create_task(svc.keep_docs_fresh())
+                        await asyncio.wait_for(started.wait(), timeout=2.0)
+
+                        svc.start_refresh()
+                        fresh_loop.cancel()
+                        with self.assertRaises(asyncio.CancelledError):
+                            await asyncio.wait_for(fresh_loop, timeout=2.0)
+                        fresh_loop = None
+                    finally:
+                        release.set()
                         pending = [
                             t for t in (fresh_loop, svc.refreshing)
                             if t is not None and not t.done()

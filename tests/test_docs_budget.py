@@ -72,3 +72,39 @@ class DocsBudgetTests(unittest.TestCase):
             self.assertEqual(docs.find("genie")[0].repo, "Genies")
             self.assertEqual(docs.find("selfie")[0].repo, "Genies")
             self.assertEqual(docs.find("rookies")[0].repo, "Rookies")
+
+    def test_variant_repo_subset_suppression_and_group_doc_freq(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for repo_name, text in (
+                ("Bodie", "# Bodie\nOverview."),
+                ("BodyTool", "# BodyTool\nBuild steps."),
+                ("CaddyDoc", "# CaddyDoc\nA caddy guide."),
+                ("CaddieOnly", "# CaddieOnly\nA caddie guide."),
+                ("CaddieTwo", "# CaddieTwo\nA caddie guide."),
+                ("TokenDoc", "# TokenDoc\nToken setup."),
+                ("TokenTwo", "# TokenTwo\nToken details."),
+            ):
+                path = Path(folder) / "Org" / repo_name / "README.md"
+                path.parent.mkdir(parents=True)
+                path.write_text(text, encoding="utf-8")
+            docs = Docs(
+                Path(folder),
+                "Org",
+                [
+                    {"name": "Bodie", "branch": "main"},
+                    {"name": "BodyTool", "branch": "main"},
+                    {"name": "CaddyDoc", "branch": "main"},
+                    {"name": "CaddieOnly", "branch": "main"},
+                    {"name": "CaddieTwo", "branch": "main"},
+                    {"name": "TokenDoc", "branch": "main"},
+                    {"name": "TokenTwo", "branch": "main"},
+                ],
+            )
+            results = docs.find("How do I use BodyTool?")
+            self.assertEqual(results[0].repo, "BodyTool")
+            self.assertNotIn("Bodie", [part.repo for part in results[:1]])
+            # "caddy"/"caddie" appears in 3 docs total vs "token" in 2 docs total,
+            # so "token" is rarer and must outrank "caddy" under the 1-doc budget.
+            best = docs.find("caddy token", max_chars=25)
+            self.assertEqual(len(best), 1)
+            self.assertTrue(best[0].repo.startswith("Token"), best)

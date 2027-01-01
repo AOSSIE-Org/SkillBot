@@ -221,7 +221,16 @@ class Docs:
                               or (len("".join(name)) > 5
                                   and ("".join(name) in joined or "".join(name) in joined_norm)))}
         # "Social Share Button" names SocialShareButton, not a shorter repository called Social.
-        named = {r for r in named if not any(set(self.names[r]) < set(self.names[o]) for o in named)}
+        name_variants = {
+            r: {frozenset(_word_variants(w)) for w in self.names[r]} for r in named
+        }
+        named = {
+            r for r in named if not any(name_variants[r] < name_variants[o] for o in named)
+        }
+        group_seen = {
+            variants: sum(1 for c in self.counts if any(w in c for w in variants))
+            for variants in asked_groups
+        }
 
         ranked = []
         for i, count in enumerate(self.counts):
@@ -231,7 +240,7 @@ class Docs:
                 if not matched:
                     continue
                 term_count = sum(count[w] for w in matched)
-                doc_freq = max(self.seen_in[w] for w in matched)
+                doc_freq = group_seen[variants]
                 rarity = math.log(1 + (len(self.parts) - doc_freq + 0.5) / (doc_freq + 0.5))
                 score += rarity * term_count * 2.2 / (
                     term_count + 1.2 * (0.25 + 0.75 * self.lengths[i] / self.average))

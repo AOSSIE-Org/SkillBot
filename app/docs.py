@@ -159,8 +159,19 @@ def split(markdown: str) -> list[str]:
                 current = ""
                 available = CHUNK_CHARS
 
-            current += line[:available]
-            line = line[available:]
+            cut = available
+            if (
+                len(line) > available
+                and not line[available - 1].isspace()
+                and not line[available].isspace()
+            ):
+                cut = next(
+                    (i + 1 for i in range(available - 1, -1, -1) if line[i].isspace()),
+                    available,
+                )
+
+            current += line[:cut]
+            line = line[cut:]
 
             if line:
                 parts.append(current)

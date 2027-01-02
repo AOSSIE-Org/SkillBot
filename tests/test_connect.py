@@ -1004,6 +1004,43 @@ class DocsTests(unittest.IsolatedAsyncioTestCase):
                 any("installation" in part.text for part in results)
             )
 
+    def test_split_prefers_whitespace_before_splitting_long_line_word(self):
+        content = ("alpha " * 199) + "installation steps"
+        parts = split(content)
+
+        self.assertEqual([len(part) for part in parts], [1194, 18])
+        self.assertEqual("".join(parts), content)
+        self.assertIn("installation steps", parts[1])
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "Org" / "Demo" / "README.md"
+            path.parent.mkdir(parents=True)
+            path.write_text(content, encoding="utf-8")
+
+            docs = Docs(
+                Path(folder),
+                "Org",
+                [{"name": "Demo", "branch": "main"}],
+            )
+            results = docs.find("installation")
+
+            self.assertTrue(results)
+            self.assertTrue(any("installation" in part.text for part in results))
+
+    def test_split_hard_splits_unbroken_token_exceeding_chunk_limit(self):
+        content = "x" * 1500
+        parts = split(content)
+
+        self.assertEqual([len(part) for part in parts], [1200, 300])
+        self.assertEqual("".join(parts), content)
+
+    def test_split_keeps_word_ending_at_chunk_limit_intact(self):
+        content = ("a" * 1200) + " installation"
+        parts = split(content)
+
+        self.assertEqual([len(part) for part in parts], [1200, 13])
+        self.assertEqual("".join(parts), content)
+
     def test_named_repository_wins(self):
         with tempfile.TemporaryDirectory() as folder:
             repos = []

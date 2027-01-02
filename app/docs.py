@@ -134,7 +134,7 @@ def clean(markdown: str) -> str:
 
 
 def split(markdown: str) -> list[str]:
-    """Split at headings (not at # comments inside code), keeping parts under CHUNK_CHARS."""
+    """Split at headings and prefer whitespace boundaries in long lines."""
     parts, current, in_code = [], "", False
 
     for line in clean(markdown).splitlines(keepends=True):
@@ -159,8 +159,18 @@ def split(markdown: str) -> list[str]:
                 current = ""
                 available = CHUNK_CHARS
 
-            current += line[:available]
-            line = line[available:]
+            if len(line) > available:
+                boundary = max(
+                    (i for i, char in enumerate(line[:available])
+                     if char.isspace()),
+                    default=-1,
+                )
+                cut = boundary + 1 if boundary >= 0 else available
+            else:
+                cut = len(line)
+
+            current += line[:cut]
+            line = line[cut:]
 
             if line:
                 parts.append(current)

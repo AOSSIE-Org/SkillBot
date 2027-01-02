@@ -1,15 +1,15 @@
-﻿"""
+"""
 Edge-case smoke test for the domain-allowlisted external link fetching and the
 explicit-request-only GitHub issue creation feature (added 2026-08-01).
 
 Follows the same plain print-based convention as test_bot_routing.py / routing_smoke_check.py
-(no pytest in this project) â€” run directly:
+(no pytest in this project) — run directly:
 
     venv/Scripts/python.exe scripts/test_link_and_issue_features.py
 
 Sections 1, 3, 6, 7 are pure-function/mocked and safe to re-run anytime. Sections 2, 4, 5
 make real (read-only) calls to api.github.com / api.stackexchange.com. Nothing in this file
-ever calls create_github_issue against the real gh CLI â€” that path is mocked in section 8.
+ever calls create_github_issue against the real gh CLI — that path is mocked in section 8.
 """
 
 import asyncio
@@ -73,7 +73,7 @@ async def section_1_domain_allowlist():
 
 
 async def section_2_github_link_fetch_live():
-    print("\n--- 2. GitHub PR/Issue fetch â€” regex + case-insensitivity (live api.github.com) ---")
+    print("\n--- 2. GitHub PR/Issue fetch — regex + case-insensitivity (live api.github.com) ---")
     check(
         "malformed URL returns None (no network)",
         await rr.fetch_github_link_info("https://github.com/AOSSIE-Org/Template-Repo") is None,
@@ -188,18 +188,7 @@ def section_5_issue_trigger_detection():
         "make issue",
         "file issue about the crash",
         "raise issue please",
-        # The word \"github\" may sit between the article and \"issue\".
-        "create a github issue for this",
-        "open a GitHub issue",
-        "file github issue",
-        # The article is optional in normal English, and it is usually dropped in
-        # short chat messages.
-        "create issue for this",
-        "open issue",
-        "make issue",
-        "file issue about the crash",
-        "raise issue please",
-        # The word \"github\" may sit between the article and \"issue\".
+        # The word "github" may sit between the article and "issue".
         "create a github issue for this",
         "open a GitHub issue",
         "file github issue",
@@ -216,13 +205,11 @@ def section_5_issue_trigger_detection():
         "no issue here",
         "open issues list",
         "the issue is open",
-        "open issues list",
-        "the issue is open",
     ]
     for q in false_cases:
         check(f"should NOT trigger: {q!r}", not is_issue_creation_request(q))
 
-    # Known limitation, documented rather than "fixed" â€” negation isn't detected by a
+    # Known limitation, documented rather than "fixed" — negation isn't detected by a
     # word-boundary regex. Recorded here so it's a visible, intentional gap, not a silent one.
     negation_query = "please don't create an issue for this"
     fires = is_issue_creation_request(negation_query)
@@ -293,7 +280,7 @@ def section_7_get_repo_full_name():
 
 
 async def section_8_create_github_issue_mocked():
-    print("\n--- 8. create_github_issue â€” mocked subprocess (no real gh calls, no real issues created) ---")
+    print("\n--- 8. create_github_issue — mocked subprocess (no real gh calls, no real issues created) ---")
 
     success_proc = AsyncMock()
     success_proc.communicate.return_value = (b"https://github.com/kpj2006/Repo/issues/42\n", b"")
@@ -313,7 +300,7 @@ async def section_8_create_github_issue_mocked():
         url3 = await rr.create_github_issue("kpj2006/Repo", "Test title", "Test body")
     check("gh binary missing (FileNotFoundError) returns None gracefully", url3 is None)
 
-    # communicate() itself returns fine here â€” the point is asyncio.wait_for (not communicate)
+    # communicate() itself returns fine here — the point is asyncio.wait_for (not communicate)
     # is what actually times out, so patch that directly rather than simulating the symptom on
     # communicate(). This also lets us assert the real 10.0s budget was used, not just that
     # *some* TimeoutError was handled.
@@ -402,10 +389,10 @@ async def section_9_link_budget_and_redirect_revalidation():
                 headers={"location": "http://evil.com/phished"},
             )
 
-    # NOTE: stackoverflow.com â€” the only domain in ALLOWED_EXTERNAL_DOMAINS today â€” is
+    # NOTE: stackoverflow.com — the only domain in ALLOWED_EXTERNAL_DOMAINS today — is
     # special-cased straight to the api.stackexchange.com path and never reaches this generic
     # HTML-fetch branch at all, so the redirect-validation code being tested here is only
-    # reached once a second, non-API domain is added to the allowlist â€” temporarily add one here.
+    # reached once a second, non-API domain is added to the allowlist — temporarily add one here.
     with patch.object(rr, "ALLOWED_EXTERNAL_DOMAINS", {"example-docs.test"}), \
          patch("repo_router.httpx.AsyncClient", _FakeClient):
         result = await rr.fetch_generic_link_info("https://example-docs.test/some-redirecting-link")

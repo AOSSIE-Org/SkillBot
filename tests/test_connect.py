@@ -1004,6 +1004,16 @@ class DocsTests(unittest.IsolatedAsyncioTestCase):
                 any("installation" in part.text for part in results)
             )
 
+    def test_split_preserves_words_inside_long_lines(self):
+        """Long lines should not split searchable words between chunks."""
+        content = ("alpha " * 199) + "installation steps"
+
+        parts = split(content)
+
+        self.assertEqual("".join(parts), content)
+        self.assertTrue(all(len(part) <= 1200 for part in parts))
+        self.assertTrue(any("installation" in part for part in parts))
+
     def test_named_repository_wins(self):
         with tempfile.TemporaryDirectory() as folder:
             repos = []

@@ -89,11 +89,13 @@ class SkillBotDiscord(discord.Client):
                     )
                 self.store.set_channel(interaction.guild_id, None)
                 logger.info("Cleared stale channel %s in server %s", channel_id, interaction.guild_id)
-                if getattr(self, "relay", None):
-                    await self.relay.send_server(current["app_id"])
-                return await private(
-                    "The configured channel was deleted, so it has been cleared. Please try `/ask` again."
-                )
+                try:
+                    return await private(
+                        "The configured channel was deleted, so it has been cleared. Please try `/ask` again."
+                    )
+                finally:
+                    if getattr(self, "relay", None):
+                        await self.relay.send_server(current["app_id"])
             return await private(f"Please ask in <#{channel_id}>.")
         can = interaction.app_permissions
         if not (can.view_channel and (can.send_messages_in_threads if in_thread else can.send_messages)):
@@ -146,4 +148,12 @@ class SkillBotDiscord(discord.Client):
         server = self.store.server(guild.id)
         if server:  # approved before Discord told us the channel list
             await self.relay.send_server(server["app_id"])
+
+    async def on_guild_channel_delete(self, channel: discord.abc.GuildChannel) -> None:
+        await self._reconcile_channel(channel.guild)
+
+    async def on_guild_remove(self, guild: discord.Guild) -> None:
+        app_id = self.store.unlink_server(guild.id)
+        if app_id:
+            await self.relay.send_server(app_id)
 

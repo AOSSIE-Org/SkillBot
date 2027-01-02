@@ -68,7 +68,10 @@ class Ollama:
         """Download the model, calling progress(done_bytes, total_bytes)."""
         no_limit = aiohttp.ClientTimeout(total=None, sock_read=120)
         async with self.session.post(f"{self.url}/api/pull", json={"model": self.model}, timeout=no_limit) as r:
+            r.raise_for_status()
             async for line in r.content:
+                if not line.strip():
+                    continue
                 event = json.loads(line)
                 if "error" in event:
                     raise FriendlyError(f"The AI model could not be downloaded: {event['error']}")

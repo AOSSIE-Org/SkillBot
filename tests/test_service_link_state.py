@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from app.ai import AIProblem
 from app.docs import Part
-from app.service import Service
+from app.service import RESTART_SECONDS, Service
 
 
 class FakeSecrets:
@@ -185,6 +185,40 @@ class ServiceLinkStateTests(unittest.IsolatedAsyncioTestCase):
             await self.service.on_message({"type": "server", "server": None})
             release.set()
             await asyncio.sleep(0.05)
+
+        self.assertTrue(self.service.questions.empty())
+        self.assertEqual(self.service.answers, {})
+        self.assertFalse(self.service.state["answering"])
+
+    async def test_unlink_during_retry_backoff_does_not_requeue(self) -> None:
+        real_sleep = asyncio.sleep
+        in_backoff = asyncio.Event()
+        release_backoff = asyncio.Event()
+
+        async def crashing_write_answer(*_args: Any, **_kwargs: Any) -> str:
+            raise RuntimeError("boom")
+
+        async def gated_sleep(delay: float) -> None:
+            if delay == RESTART_SECONDS:
+                in_backoff.set()
+                await release_backoff.wait()
+                return
+            await real_sleep(delay)
+
+        with patch("app.service.write_answer", side_effect=crashing_write_answer), \
+             patch("app.service.asyncio.sleep", side_effect=gated_sleep), \
+             self.assertLogs("skillbot", "WARNING"):
+            await self._start_answer_all()
+            await self.service.on_message({"type": "question", "id": 9, "text": "Question before backoff unlink"})
+            await asyncio.wait_for(in_backoff.wait(), timeout=2)
+
+            self.assertTrue(self.service.state["answering"])
+            await self.service.on_message({"type": "server", "server": None})
+            release_backoff.set()
+
+            async with asyncio.timeout(2):
+                while self.service.state["answering"]:
+                    await real_sleep(0)
 
         self.assertTrue(self.service.questions.empty())
         self.assertEqual(self.service.answers, {})

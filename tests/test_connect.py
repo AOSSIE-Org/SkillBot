@@ -857,6 +857,7 @@ class ConnectTests(unittest.IsolatedAsyncioTestCase):
     async def test_case_sensitivity_probe_retries_after_temporary_error(self) -> None:
         """Retries a failed filesystem probe and caches the later successful result."""
         folder = self.folder / "case-sensitivity-retry"
+        folder.mkdir()
         create_temporary_directory = tempfile.TemporaryDirectory
 
         with patch(
@@ -873,6 +874,82 @@ class ConnectTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertIs(cache_case_sensitive(folder), result)
             self.assertEqual(temporary_directory.call_count, 2)
+
+    async def test_docs_does_not_create_missing_cache_directory(self) -> None:
+        """Leaves an absent cache directory untouched during Docs initialization."""
+        folder = self.folder / "missing-doc-cache"
+
+        docs = Docs(folder, "Org", [{"name": "Guide", "branch": "main"}])
+
+        self.assertFalse(folder.exists())
+        self.assertEqual(docs.parts, [])
+
+    async def test_docs_matches_differently_cased_name_once_on_case_insensitive_filesystem(self) -> None:
+        """Matches an on-disk casing variant once using its actual path and content."""
+        if cache_case_sensitive(self.folder) is not False:
+            self.skipTest("The filesystem is not confirmed case-insensitive")
+
+        repo_folder = self.folder / "Org" / "Guide"
+        repo_folder.mkdir(parents=True)
+        cached = repo_folder / "rEaDmE.Md"
+        cached.write_text("# Cached with unusual casing", encoding="utf-8")
+
+        docs = Docs(self.folder, "Org", [{"name": "Guide", "branch": "main"}])
+
+        self.assertEqual(len(docs.parts), 1)
+        self.assertEqual(docs.parts[0].file, "rEaDmE.Md")
+        self.assertEqual(docs.parts[0].text, "# Cached with unusual casing")
+        self.assertEqual(docs.parts[0].url, "https://github.com/Org/Guide/blob/main/rEaDmE.Md")
+
+    async def test_docs_preserves_exact_name_matching_on_case_sensitive_filesystem(self) -> None:
+        """Matches configured names exactly and ignores unconfigured casing variants."""
+        if cache_case_sensitive(self.folder) is not True:
+            self.skipTest("The filesystem is not confirmed case-sensitive")
+
+        repo_folder = self.folder / "Org" / "Guide"
+        repo_folder.mkdir(parents=True)
+        (repo_folder / "readme.md").write_text("# Exact configured spelling", encoding="utf-8")
+        (repo_folder / "rEaDmE.md").write_text("# Unconfigured spelling", encoding="utf-8")
+
+        docs = Docs(self.folder, "Org", [{"name": "Guide", "branch": "main"}])
+
+        self.assertEqual(len(docs.parts), 1)
+        self.assertEqual(docs.parts[0].file, "readme.md")
+        self.assertEqual(docs.parts[0].text, "# Exact configured spelling")
+
+    async def test_docs_keeps_configured_precedence_when_case_variants_are_grouped(self) -> None:
+        """Prefers the earliest configured spelling and indexes a grouped file only once."""
+        if cache_case_sensitive(self.folder) is not True:
+            self.skipTest("The test needs separate case-only cache paths")
+
+        repo_folder = self.folder / "Org" / "Guide"
+        repo_folder.mkdir(parents=True)
+        (repo_folder / "readme.md").write_text("# Lowercase copy", encoding="utf-8")
+        (repo_folder / "README.md").write_text("# Preferred copy", encoding="utf-8")
+
+        with patch("app.docs.cache_case_sensitive", return_value=False):
+            docs = Docs(self.folder, "Org", [{"name": "Guide", "branch": "main"}])
+
+        self.assertEqual(len(docs.parts), 1)
+        self.assertEqual(docs.parts[0].file, "README.md")
+        self.assertEqual(docs.parts[0].text, "# Preferred copy")
+
+    async def test_docs_uses_deterministic_fallback_for_unconfigured_casing(self) -> None:
+        """Selects a stable fallback when no cached spelling matches DOC_FILES exactly."""
+        if cache_case_sensitive(self.folder) is not True:
+            self.skipTest("The test needs separate case-only cache paths")
+
+        repo_folder = self.folder / "Org" / "Guide"
+        repo_folder.mkdir(parents=True)
+        (repo_folder / "rEaDmE.md").write_text("# Later fallback", encoding="utf-8")
+        (repo_folder / "ReadME.MD").write_text("# Sorted fallback", encoding="utf-8")
+
+        with patch("app.docs.cache_case_sensitive", return_value=False):
+            docs = Docs(self.folder, "Org", [{"name": "Guide", "branch": "main"}])
+
+        self.assertEqual(len(docs.parts), 1)
+        self.assertEqual(docs.parts[0].file, "ReadME.MD")
+        self.assertEqual(docs.parts[0].text, "# Sorted fallback")
 
     async def test_preferred_document_variant_removes_obsolete_cached_variant(self) -> None:
         """Keeps the preferred spelling and removes an obsolete cached alternative."""

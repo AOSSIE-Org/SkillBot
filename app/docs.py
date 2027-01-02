@@ -31,6 +31,8 @@ class FriendlyError(Exception):
 
 def cache_case_sensitive(folder: Path) -> bool | None:
     """Probe and cache whether the filesystem containing the docs cache distinguishes case."""
+    if not folder.is_dir():
+        return None
     try:
         key = os.path.realpath(folder)
     except OSError:
@@ -38,7 +40,6 @@ def cache_case_sensitive(folder: Path) -> bool | None:
     if key in _CASE_SENSITIVITY:
         return _CASE_SENSITIVITY[key]
     try:
-        folder.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".skillbot-case-", dir=folder) as directory:
             probe = Path(directory) / "SkillBotCaseProbe"
             probe.touch(exist_ok=False)
@@ -106,6 +107,7 @@ async def list_repos(session: aiohttp.ClientSession, address: str,
 async def copy_docs(session: aiohttp.ClientSession, owner: str, repos: list[dict], folder: Path,
                     progress=lambda done, total: None, raw: str = "https://raw.githubusercontent.com") -> int:
     """Copy each repository's docs into folder/<owner>/<repo>/. Returns how many files exist now."""
+    folder.mkdir(parents=True, exist_ok=True)
     case_sensitive = cache_case_sensitive(folder)
     limit = asyncio.Semaphore(8)
     done = 0
@@ -306,20 +308,24 @@ class Docs:
         for repo in repos:
             repo_folder = folder / owner / repo["name"]
             paths = repo_folder.rglob("*") if repo_folder.is_dir() else ()
-            cached = {}
+            cached: dict[str, list[tuple[str, Path]]] = {}
             for path in paths:
                 if not path.is_file():
                     continue
                 name = path.relative_to(repo_folder).as_posix()
-                if name in DOC_FILES:
-                    cached[name] = path
+                group = _group_key(name, case_sensitive)
+                if any(_group_key(configured, case_sensitive) == group for configured in DOC_FILES):
+                    cached.setdefault(group, []).append((name, path))
             seen_groups = set()
             for name in DOC_FILES:
                 group = _group_key(name, case_sensitive)
-                if group in seen_groups or name not in cached:
+                if group in seen_groups or group not in cached:
                     continue
                 seen_groups.add(group)
-                path = cached[name]
+                candidates = cached[group]
+                path = next((path for actual_name, path in candidates if actual_name == name), None)
+                if path is None:
+                    path = min(candidates, key=lambda candidate: (candidate[0].casefold(), candidate[0]))[1]
                 actual_name = path.relative_to(repo_folder).as_posix()
                 url = f"https://github.com/{owner}/{repo['name']}/blob/{repo['branch']}/{actual_name}"
                 text = path.read_text(encoding="utf-8", errors="replace")

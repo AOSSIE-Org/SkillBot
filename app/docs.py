@@ -121,7 +121,8 @@ class Part:
 
 def words(text: str) -> list[str]:
     text = re.sub(r"([a-z])([A-Z])", r"\1 \2", text)  # OrgExplorer -> Org Explorer
-    found = [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOP_WORDS and len(w) > 1]
+    found = [w for w in re.findall(r"(?<![a-z0-9+#])c(?:\+\+|#)(?![a-z0-9+#])|[a-z0-9]+", text.lower())
+             if w not in STOP_WORDS and len(w) > 1]
     return [w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in found]
 
 

@@ -25,7 +25,7 @@ from aiohttp import web
 from app import openrouter
 from app.ai import NOT_FOUND, write_answer
 from app.config import Config, Secrets, StoreProblem
-from app.docs import Docs, FriendlyError, Part, copy_docs, list_repos, parse_github, split
+from app.docs import Docs, FriendlyError, Part, copy_docs, list_repos, parse_github, split, words
 from app.service import Service
 from relay.__main__ import keep_running, manage, place, reserve
 from relay.discord_bot import SkillBotDiscord
@@ -1042,6 +1042,62 @@ class DocsTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(docs.find("ＤｅｖＴｏｏｌｓ install")[0].repo, "Dev-Tools")
             self.assertEqual(docs.find("ｄｅｖｔｏｏｌｓ install")[0].repo, "Dev-Tools")
             self.assertEqual(docs.find("Dev-Tools install")[0].repo, "Dev-Tools")
+
+    def test_words_preserves_cpp_and_csharp_tokens(self) -> None:
+        for text, expected in (
+            ("C++", ["c++"]),
+            ("c++", ["c++"]),
+            ("C#", ["c#"]),
+            ("c#", ["c#"]),
+            ("Learn C++, (C#), `C++`, _C#_, C++/C#!", ["learn", "c++", "c#", "c++", "c#", "c++", "c#"]),
+            ("c+++", []),
+            ("c##", []),
+            ("c+#", []),
+            ("c#+", []),
+            ("+c++", []),
+            ("#c#", []),
+            ("a++", []),
+            ("c+b", []),
+            ("C + +", []),
+            ("C #", []),
+            ("foo++", ["foo"]),
+            ("foo#bar", ["foo", "bar"]),
+            ("abc++", ["abc"]),
+            ("c++foo", ["foo"]),
+            ("c#bar", ["bar"]),
+            ("c++20", ["20"]),
+            ("c#12", ["12"]),
+            ("OrgExplorer", ["org", "explorer"]),
+            ("LearnC++", ["learn", "c++"]),
+            ("how to use the class guides", ["class", "guide"]),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(words(text), expected)
+
+    def test_cpp_and_csharp_retrieval_are_distinct(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            repos = []
+            for name, text in (
+                ("CppRepo", "# C++ Setup\nInstall the C++ compiler and build the C++ project."),
+                ("CSharpRepo", "# C# Setup\nInstall the .NET SDK and build the C# project."),
+                ("PyRepo", "# Python Setup\nInstall Python and run pip install."),
+            ):
+                path = Path(folder) / "Org" / name / "README.md"
+                path.parent.mkdir(parents=True)
+                path.write_text(text, encoding="utf-8")
+                repos.append({"name": name, "branch": "main"})
+            docs = Docs(Path(folder), "Org", repos)
+            for query, expected in (
+                ("C++", ["CppRepo"]),
+                ("c++", ["CppRepo"]),
+                ("C#", ["CSharpRepo"]),
+                ("c#", ["CSharpRepo"]),
+                ("Python", ["PyRepo"]),
+            ):
+                with self.subTest(query=query):
+                    self.assertEqual([part.repo for part in docs.find(query)], expected)
+            self.assertEqual(docs.find("how to build C++")[0].repo, "CppRepo")
+            self.assertEqual(docs.find("how to build C#")[0].repo, "CSharpRepo")
 
     async def test_answer_limits(self):
         class Long:

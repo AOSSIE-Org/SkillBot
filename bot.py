@@ -1,4 +1,4 @@
-import os
+﻿import os
 import re
 import json
 import logging
@@ -61,7 +61,7 @@ OLLAMA_BASE_URL = "http://localhost:11434"
 OLLAMA_URL = f"{OLLAMA_BASE_URL}/api/generate"
 # Ollama's own runtime default measured via `ollama ps` on this machine (no num_ctx was set
 # anywhere before this). Made explicit + tunable since it silently caps every request's
-# system+prompt+response budget — raising it costs VRAM/RAM this machine is already tight on.
+# system+prompt+response budget â€” raising it costs VRAM/RAM this machine is already tight on.
 OLLAMA_NUM_CTX = int(os.getenv('OLLAMA_NUM_CTX', '4096'))
 GAP_LOG_PATH = Path("gap_log.jsonl")
 QUEUE_STATE_PATH = Path("queue_state.json")
@@ -338,7 +338,7 @@ async def _log_gap(query: str, reason: str, thread_id: int | None = None) -> Non
         except Exception:
             logger.exception("Could not write %s, entry lost: %s", GAP_LOG_PATH, entry)
             return
-    logger.info(f"Gap logged: {reason} — query: {query[:80]}")
+    logger.info(f"Gap logged: {reason} â€” query: {query[:80]}")
 
 
 def load_skill_context() -> str:
@@ -365,7 +365,7 @@ async def generate_ollama_response(
         else "You are an expert open-source maintainer and contributor assistant.\n"
     )
     if has_external_link:
-        # Only add PR/Issue-review framing when a link was actually fetched — otherwise it's
+        # Only add PR/Issue-review framing when a link was actually fetched â€” otherwise it's
         # irrelevant noise competing for attention in every single answer.
         base_instructions += (
             "Guidelines:\n"
@@ -470,12 +470,12 @@ async def _get_or_create_thread(
     message: discord.Message, channel: discord.TextChannel, thread_prefix: str = "Unassigned"
 ) -> discord.Thread | None:
     """If message is already in a thread, return that thread. Otherwise create a new one.
-    One thread per conversation — never reuses threads by user ID. Returns None on failure."""
+    One thread per conversation â€” never reuses threads by user ID. Returns None on failure."""
     if isinstance(message.channel, discord.Thread):
         thread = message.channel
         if not thread.archived and not thread.locked:
             return thread
-        logger.warning(f"Thread {thread.id} is archived/locked — creating a new one")
+        logger.warning(f"Thread {thread.id} is archived/locked â€” creating a new one")
         return None  # cannot create thread from message already in a thread
 
     # If the message already has a thread attached to it, fetch and use it
@@ -500,7 +500,7 @@ async def _get_or_create_thread(
 
     try:
         author = message.author
-        thread_name = f"{thread_prefix} | {author.display_name} — skill-bot chat"
+        thread_name = f"{thread_prefix} | {author.display_name} â€” skill-bot chat"
         thread = await message.create_thread(
             name=thread_name[:100],
             auto_archive_duration=1440,  # 24 hours
@@ -510,7 +510,7 @@ async def _get_or_create_thread(
         )
         return thread
     except discord.Forbidden:
-        logger.error(f"Cannot create thread — missing permissions in channel {channel.id}")
+        logger.error(f"Cannot create thread â€” missing permissions in channel {channel.id}")
     except discord.HTTPException as e:
         if e.code == 160004:
             logger.info(f"Thread already exists for message {message.id}. Attempting to retrieve it...")
@@ -552,12 +552,15 @@ def is_query_covered(query: str) -> bool:
     return False
 
 
-ISSUE_TRIGGER_PATTERN = re.compile(r"\b(create|open|file|raise|make)\s+an?\s+issue\b", re.IGNORECASE)
+ISSUE_TRIGGER_PATTERN = re.compile(
+    r"\b(?:create|open|file|raise|make)\s+(?:an?\s+)?(?:github\s+)?issue\b",
+    re.IGNORECASE,
+)
 
 
 def is_issue_creation_request(query: str) -> bool:
     """Detect an EXPLICIT ask to open a GitHub issue. Only fires on the words a user actually
-    typed — SkillBot never opens an issue on its own just because it hit a skill gap."""
+    typed â€” SkillBot never opens an issue on its own just because it hit a skill gap."""
     return bool(ISSUE_TRIGGER_PATTERN.search(query))
 
 
@@ -577,7 +580,7 @@ async def handle_issue_creation_request(
     cleaned_query: str,
     message: discord.Message,
 ) -> None:
-    """Draft and open a GitHub issue from the surrounding discussion — never automatic, only
+    """Draft and open a GitHub issue from the surrounding discussion â€” never automatic, only
     reached when is_issue_creation_request() matched an explicit user ask."""
     repo_full_name = get_repo_full_name(mapped_repo)
     if not repo_full_name:
@@ -598,7 +601,7 @@ async def handle_issue_creation_request(
         return
 
     # The trigger message itself ("create an issue for this") rarely contains the actual
-    # problem — pull the last 3-4 messages so the real description is in view.
+    # problem â€” pull the last 3-4 messages so the real description is in view.
     context_text = await _build_conversation_context(thread, author, cleaned_query, message)
 
     # If an existing GitHub issue/PR is already part of this discussion, pull its comments too
@@ -629,7 +632,7 @@ async def handle_issue_creation_request(
     title, body = parse_issue_draft(draft_text)
     if not title or not body:
         await thread.send(
-            "I couldn't draft a clear issue from this discussion — could you restate the problem in one message?"
+            "I couldn't draft a clear issue from this discussion â€” could you restate the problem in one message?"
         )
         return
 
@@ -641,7 +644,7 @@ async def handle_issue_creation_request(
         question_queue.record_issue(message.id, issue_url)
         await thread.send(f"Opened: {issue_url}")
     else:
-        await thread.send("Something went wrong creating the issue — please open it manually or ask a maintainer.")
+        await thread.send("Something went wrong creating the issue â€” please open it manually or ask a maintainer.")
 
 
 DISCORD_MESSAGE_LIMIT = 2000
@@ -690,7 +693,7 @@ async def _resolve_repo(
                 match_method = "Recent Thread History Keywords"
 
         if not detected_repo:
-            logger.info("🤖 Calling Ollama LLM classifier to determine target project...")
+            logger.info("ðŸ¤– Calling Ollama LLM classifier to determine target project...")
             async with ollama_lock:
                 detected_repo = await classify_repo_with_llm(
                     cleaned_query, available_repos, OLLAMA_MODEL, OLLAMA_URL, OLLAMA_NUM_CTX
@@ -713,7 +716,7 @@ async def _resolve_repo(
         if detected_repo:
             return detected_repo, "Query Keywords", None
 
-        logger.info("🤖 Calling Ollama LLM classifier for initial message...")
+        logger.info("ðŸ¤– Calling Ollama LLM classifier for initial message...")
         async with ollama_lock:
             detected_repo = await classify_repo_with_llm(
                 cleaned_query, available_repos, OLLAMA_MODEL, OLLAMA_URL, OLLAMA_NUM_CTX
@@ -746,15 +749,15 @@ async def process_message(message: discord.Message):
     available_repos = get_available_repos()
 
     logger.info("==================================================")
-    logger.info(f"📥 RECEIVED MESSAGE from '{author.display_name}' ({author.name})")
-    logger.info(f"📍 Location: {'Thread' if is_in_thread else 'Channel'} -> '{message.channel.name}' (ID: {message.channel.id})")
-    logger.info(f"💬 Query: \"{cleaned_query or '(bot mention only)'}\"")
-    logger.info(f"🔍 Discovered Available Projects: {available_repos}")
+    logger.info(f"ðŸ“¥ RECEIVED MESSAGE from '{author.display_name}' ({author.name})")
+    logger.info(f"ðŸ“ Location: {'Thread' if is_in_thread else 'Channel'} -> '{message.channel.name}' (ID: {message.channel.id})")
+    logger.info(f"ðŸ’¬ Query: \"{cleaned_query or '(bot mention only)'}\"")
+    logger.info(f"ðŸ” Discovered Available Projects: {available_repos}")
 
     if is_in_thread:
         thread = message.channel
         if thread.archived or thread.locked:
-            logger.warning(f"Thread {thread.id} is archived/locked — cannot respond")
+            logger.warning(f"Thread {thread.id} is archived/locked â€” cannot respond")
             await _log_gap(cleaned_query, "thread_closed", thread_id=thread.id)
             return
 
@@ -775,7 +778,7 @@ async def process_message(message: discord.Message):
 
     # If repository is still not determined, request clarification using .clinerules skill context
     if not mapped_repo:
-        logger.info("❓ UNMAPPED QUERY: Could not determine target project. Requesting clarification...")
+        logger.info("â“ UNMAPPED QUERY: Could not determine target project. Requesting clarification...")
         skill_context = load_skill_context()
         if skill_context:
             fallback_prompt = (
@@ -787,15 +790,15 @@ async def process_message(message: discord.Message):
                 response_text, used_fallback = await generate_ollama_response(
                     fallback_prompt,
                     skill_context,
-                    context_label="Global Bot Guidance (.clinerules — not repository-specific)",
+                    context_label="Global Bot Guidance (.clinerules â€” not repository-specific)",
                 )
             if used_fallback:
                 raise ModelUnavailable(thread, response_text)
             await send_long(thread, response_text)
-            logger.info("📤 Clarification response sent to thread successfully [HTTP 200 OK]")
+            logger.info("ðŸ“¤ Clarification response sent to thread successfully [HTTP 200 OK]")
         else:
             await send_clarification_request(thread, available_repos)
-            logger.info("📤 Default project list clarification sent to thread [HTTP 200 OK]")
+            logger.info("ðŸ“¤ Default project list clarification sent to thread [HTTP 200 OK]")
 
         await _log_gap(
             cleaned_query, "repo_clarification_needed", thread_id=thread.id
@@ -803,10 +806,10 @@ async def process_message(message: discord.Message):
         logger.info("==================================================")
         return
 
-    logger.info(f"✅ MAPPED PROJECT: '{mapped_repo}' (via {match_method})")
+    logger.info(f"âœ… MAPPED PROJECT: '{mapped_repo}' (via {match_method})")
 
     if is_issue_creation_request(cleaned_query):
-        logger.info("📝 EXPLICIT ISSUE-CREATION REQUEST detected — drafting and opening issue")
+        logger.info("ðŸ“ EXPLICIT ISSUE-CREATION REQUEST detected â€” drafting and opening issue")
         await handle_issue_creation_request(thread, author, mapped_repo, cleaned_query, message)
         logger.info("==================================================")
         return
@@ -842,17 +845,17 @@ async def process_message(message: discord.Message):
             repo_context = await asyncio.to_thread(load_repo_context, mapped_repo, combined_query_text)
 
             if external_link_info:
-                # Fetched PR/Issue data is request-specific, not a repository guideline — keep it
+                # Fetched PR/Issue data is request-specific, not a repository guideline â€” keep it
                 # in the prompt only, so it isn't duplicated into (or mislabeled as) the
                 # "Repository Context & Guidelines" system block built in generate_ollama_response.
                 full_prompt = f"{external_link_info}\n\n{full_prompt}"
                 link_count = external_link_info.count("--- Fetched GitHub")
-                logger.info(f"🔗 EXTERNAL LINKS: {link_count} fetched, +{len(external_link_info)} chars to prompt")
+                logger.info(f"ðŸ”— EXTERNAL LINKS: {link_count} fetched, +{len(external_link_info)} chars to prompt")
 
             context_files = [line for line in repo_context.splitlines() if line.startswith("--- ")]
             logger.info(
-                f"📄 CONTEXT: {len(context_files)} section(s) {context_files or ['Base Overview']} "
-                f"— system={len(repo_context)} chars, prompt={len(full_prompt)} chars"
+                f"ðŸ“„ CONTEXT: {len(context_files)} section(s) {context_files or ['Base Overview']} "
+                f"â€” system={len(repo_context)} chars, prompt={len(full_prompt)} chars"
             )
 
             # No doc matched the question: answering would mean the model making it up.
@@ -862,7 +865,7 @@ async def process_message(message: discord.Message):
             if not external_link_info and (not context_files or (guessed and not matched_files)):
                 if guessed:
                     # The repository was only a guess, so ask instead of answering about the wrong one.
-                    logger.info("❓ NO DOCS for a guessed repository — asking which project instead")
+                    logger.info("â“ NO DOCS for a guessed repository â€” asking which project instead")
                     # The thread name carries the guess and would win over the user's reply.
                     try:
                         await thread.edit(name=thread.name.replace(mapped_repo, "Unassigned", 1)[:100])
@@ -871,7 +874,7 @@ async def process_message(message: discord.Message):
                     await send_clarification_request(thread, available_repos)
                     await _log_gap(cleaned_query, "repo_clarification_needed", thread_id=thread.id)
                 else:
-                    logger.info(f"📭 NO DOCS in {mapped_repo} match this question")
+                    logger.info(f"ðŸ“­ NO DOCS in {mapped_repo} match this question")
                     await thread.send(
                         f"I couldn't find anything about this in the {mapped_repo} docs, so I won't guess. "
                         "I've noted the question for the maintainers; you can also ask them directly here."
@@ -890,7 +893,7 @@ async def process_message(message: discord.Message):
             if not response_text.startswith("According to the"):
                 response_text = f"According to the {mapped_repo} repository context:\n\n{response_text}"
 
-            logger.info(f"✨ RESPONSE: {len(response_text)} chars [HTTP 200 OK]")
+            logger.info(f"âœ¨ RESPONSE: {len(response_text)} chars [HTTP 200 OK]")
 
             if not repo_context:
                 await _log_gap(cleaned_query, "no_repo_context", thread_id=thread.id)

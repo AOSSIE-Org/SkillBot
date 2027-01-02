@@ -7,6 +7,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import re
 import sqlite3
 import tempfile
@@ -25,7 +26,7 @@ from aiohttp import web
 from app import openrouter
 from app.ai import NOT_FOUND, write_answer
 from app.config import Config, Secrets, StoreProblem
-from app.docs import Docs, FriendlyError, Part, copy_docs, list_repos, parse_github, split
+from app.docs import Docs, FriendlyError, Part, cache_case_sensitive, copy_docs, list_repos, parse_github, split
 from app.service import Service
 from relay.__main__ import keep_running, manage, place, reserve
 from relay.discord_bot import SkillBotDiscord
@@ -794,6 +795,348 @@ class ConnectTests(unittest.IsolatedAsyncioTestCase):
             await list_repos(self.http, "nobody", url)
         self.assertEqual(await copy_docs(self.http, owner, found[:1], self.folder, raw=url), 1)
         self.assertEqual(Docs(self.folder, owner, found[:1]).parts[0].text, "# A\nHello")
+
+    async def test_copying_case_variants_and_github_contributing(self) -> None:
+        """Discovers lowercase README and GitHub contribution paths with correct source URLs."""
+        repos = [{"name": "Guide", "branch": "main"}]
+        repo_folder = self.folder / "Org" / "Guide"
+        repo_folder.mkdir(parents=True)
+        (repo_folder / "README.md").write_text("# Old cache", encoding="utf-8")
+
+        requested = await self.copy_document_fixture({
+            "Org/Guide/main/readme.md": "# Guide\nLowercase README content.",
+            "Org/Guide/main/.github/CONTRIBUTING.md": "# Contributing\nContribution instructions.",
+        })
+
+        entries = {path.name for path in repo_folder.iterdir()}
+        self.assertEqual(entries, {"readme.md", ".github"})
+
+        docs = Docs(self.folder, "Org", repos)
+        self.assertEqual({part.file for part in docs.parts}, {"readme.md", ".github/CONTRIBUTING.md"})
+        self.assertEqual(len(docs.parts), 2)
+        self.assertEqual(
+            {part.url for part in docs.parts},
+            {
+                "https://github.com/Org/Guide/blob/main/readme.md",
+                "https://github.com/Org/Guide/blob/main/.github/CONTRIBUTING.md",
+            },
+        )
+        self.assertIn("Org/Guide/main/README.md", requested)
+        self.assertIn("Org/Guide/main/readme.md", requested)
+
+    async def test_case_distinct_readmes_coexist_on_case_sensitive_filesystems(self) -> None:
+        """Downloads and indexes distinct README spellings only when the cache supports them."""
+        probe = self.folder / "CaseSensitivityProbe"
+        probe.write_text("probe", encoding="utf-8")
+        case_sensitive = not probe.with_name("casesensitivityprobe").exists()
+        probe.unlink()
+        if not case_sensitive:
+            self.skipTest("The filesystem is case-insensitive")
+
+        requested = await self.copy_document_fixture({
+            "Org/Guide/main/README.md": "# Uppercase README",
+            "Org/Guide/main/readme.md": "# Lowercase README",
+        })
+
+        repo_folder = self.folder / "Org" / "Guide"
+        self.assertEqual({path.name for path in repo_folder.iterdir()}, {"README.md", "readme.md"})
+        self.assertIn("Org/Guide/main/README.md", requested)
+        self.assertIn("Org/Guide/main/Readme.md", requested)
+        self.assertIn("Org/Guide/main/readme.md", requested)
+
+        docs = Docs(self.folder, "Org", [{"name": "Guide", "branch": "main"}])
+        self.assertEqual({part.file for part in docs.parts}, {"README.md", "readme.md"})
+        self.assertEqual(
+            {part.url for part in docs.parts},
+            {
+                "https://github.com/Org/Guide/blob/main/README.md",
+                "https://github.com/Org/Guide/blob/main/readme.md",
+            },
+        )
+
+    async def test_case_sensitivity_probe_retries_after_temporary_error(self) -> None:
+        """Retries a failed filesystem probe and caches the later successful result."""
+        folder = self.folder / "case-sensitivity-retry"
+        folder.mkdir()
+        create_temporary_directory = tempfile.TemporaryDirectory
+
+        with patch(
+            "app.docs.tempfile.TemporaryDirectory",
+            side_effect=OSError("temporary probe failure"),
+        ) as temporary_directory:
+            self.assertIsNone(cache_case_sensitive(folder))
+            self.assertEqual(temporary_directory.call_count, 1)
+
+            temporary_directory.side_effect = create_temporary_directory
+            result = cache_case_sensitive(folder)
+            self.assertIsInstance(result, bool)
+            self.assertEqual(temporary_directory.call_count, 2)
+
+            self.assertIs(cache_case_sensitive(folder), result)
+            self.assertEqual(temporary_directory.call_count, 2)
+
+    async def test_docs_does_not_create_missing_cache_directory(self) -> None:
+        """Leaves an absent cache directory untouched during Docs initialization."""
+        folder = self.folder / "missing-doc-cache"
+
+        docs = Docs(folder, "Org", [{"name": "Guide", "branch": "main"}])
+
+        self.assertFalse(folder.exists())
+        self.assertEqual(docs.parts, [])
+
+    async def test_docs_matches_differently_cased_name_once_on_case_insensitive_filesystem(self) -> None:
+        """Matches an on-disk casing variant once using its actual path and content."""
+        if cache_case_sensitive(self.folder) is not False:
+            self.skipTest("The filesystem is not confirmed case-insensitive")
+
+        repo_folder = self.folder / "Org" / "Guide"
+        repo_folder.mkdir(parents=True)
+        cached = repo_folder / "rEaDmE.Md"
+        cached.write_text("# Cached with unusual casing", encoding="utf-8")
+
+        docs = Docs(self.folder, "Org", [{"name": "Guide", "branch": "main"}])
+
+        self.assertEqual(len(docs.parts), 1)
+        self.assertEqual(docs.parts[0].file, "rEaDmE.Md")
+        self.assertEqual(docs.parts[0].text, "# Cached with unusual casing")
+        self.assertEqual(docs.parts[0].url, "https://github.com/Org/Guide/blob/main/rEaDmE.Md")
+
+    async def test_docs_preserves_exact_name_matching_on_case_sensitive_filesystem(self) -> None:
+        """Matches configured names exactly and ignores unconfigured casing variants."""
+        if cache_case_sensitive(self.folder) is not True:
+            self.skipTest("The filesystem is not confirmed case-sensitive")
+
+        repo_folder = self.folder / "Org" / "Guide"
+        repo_folder.mkdir(parents=True)
+        (repo_folder / "readme.md").write_text("# Exact configured spelling", encoding="utf-8")
+        (repo_folder / "rEaDmE.md").write_text("# Unconfigured spelling", encoding="utf-8")
+
+        docs = Docs(self.folder, "Org", [{"name": "Guide", "branch": "main"}])
+
+        self.assertEqual(len(docs.parts), 1)
+        self.assertEqual(docs.parts[0].file, "readme.md")
+        self.assertEqual(docs.parts[0].text, "# Exact configured spelling")
+
+    async def test_docs_keeps_configured_precedence_when_case_variants_are_grouped(self) -> None:
+        """Prefers the earliest configured spelling and indexes a grouped file only once."""
+        if cache_case_sensitive(self.folder) is not True:
+            self.skipTest("The test needs separate case-only cache paths")
+
+        repo_folder = self.folder / "Org" / "Guide"
+        repo_folder.mkdir(parents=True)
+        (repo_folder / "readme.md").write_text("# Lowercase copy", encoding="utf-8")
+        (repo_folder / "README.md").write_text("# Preferred copy", encoding="utf-8")
+
+        with patch("app.docs.cache_case_sensitive", return_value=False):
+            docs = Docs(self.folder, "Org", [{"name": "Guide", "branch": "main"}])
+
+        self.assertEqual(len(docs.parts), 1)
+        self.assertEqual(docs.parts[0].file, "README.md")
+        self.assertEqual(docs.parts[0].text, "# Preferred copy")
+
+    async def test_docs_uses_deterministic_fallback_for_unconfigured_casing(self) -> None:
+        """Selects a stable fallback when no cached spelling matches DOC_FILES exactly."""
+        if cache_case_sensitive(self.folder) is not True:
+            self.skipTest("The test needs separate case-only cache paths")
+
+        repo_folder = self.folder / "Org" / "Guide"
+        repo_folder.mkdir(parents=True)
+        (repo_folder / "rEaDmE.md").write_text("# Later fallback", encoding="utf-8")
+        (repo_folder / "ReadME.MD").write_text("# Sorted fallback", encoding="utf-8")
+
+        with patch("app.docs.cache_case_sensitive", return_value=False):
+            docs = Docs(self.folder, "Org", [{"name": "Guide", "branch": "main"}])
+
+        self.assertEqual(len(docs.parts), 1)
+        self.assertEqual(docs.parts[0].file, "ReadME.MD")
+        self.assertEqual(docs.parts[0].text, "# Sorted fallback")
+
+    async def test_preferred_document_variant_removes_obsolete_cached_variant(self) -> None:
+        """Keeps the preferred spelling and removes an obsolete cached alternative."""
+        repo_folder = self.folder / "Org" / "Guide"
+        repo_folder.mkdir(parents=True)
+        (repo_folder / "readme.md").write_text("# Obsolete cache", encoding="utf-8")
+        requested = await self.copy_document_fixture({"Org/Guide/main/README.md": "# Preferred README"})
+
+        self.assertIn("Org/Guide/main/README.md", requested)
+        self.assertEqual({path.name for path in repo_folder.iterdir()}, {"README.md"})
+        docs = Docs(self.folder, "Org", [{"name": "Guide", "branch": "main"}])
+        self.assertEqual(len(docs.parts), 1)
+        self.assertEqual(docs.parts[0].url, "https://github.com/Org/Guide/blob/main/README.md")
+
+    async def test_all_missing_document_variants_remove_cached_files(self) -> None:
+        """Removes cached root README variants only after each exact URL returns 404."""
+        repo_folder = self.folder / "Org" / "Guide"
+        repo_folder.mkdir(parents=True)
+        (repo_folder / "README.md").write_text("# Stale README", encoding="utf-8")
+
+        requested = await self.copy_document_fixture({})
+
+        readme_paths = {
+            "Org/Guide/main/README.md",
+            "Org/Guide/main/Readme.md",
+            "Org/Guide/main/readme.md",
+        }
+        self.assertEqual(
+            set(requested) & readme_paths,
+            readme_paths,
+        )
+        self.assertFalse(any(path.name.lower() == "readme.md" for path in repo_folder.iterdir()))
+        self.assertEqual(Docs(self.folder, "Org", [{"name": "Guide", "branch": "main"}]).parts, [])
+
+    async def test_temporary_network_failure_preserves_cached_document(self) -> None:
+        """Keeps and indexes the original cache after transient failures across variants."""
+        repo_folder = self.folder / "Org" / "Guide"
+        repo_folder.mkdir(parents=True)
+        (repo_folder / "README.md").write_text("# Cached README", encoding="utf-8")
+
+        requested = await self.copy_document_fixture({
+            "Org/Guide/main/README.md": 503,
+            "Org/Guide/main/readme.md": 503,
+        })
+
+        self.assertIn("Org/Guide/main/README.md", requested)
+        self.assertIn("Org/Guide/main/Readme.md", requested)
+        self.assertIn("Org/Guide/main/readme.md", requested)
+        self.assertEqual({path.name for path in repo_folder.iterdir()}, {"README.md"})
+        self.assertEqual((repo_folder / "README.md").read_text(encoding="utf-8"), "# Cached README")
+        docs = Docs(self.folder, "Org", [{"name": "Guide", "branch": "main"}])
+        self.assertEqual(docs.parts[0].text, "# Cached README")
+
+    async def test_transient_failure_continues_to_successful_filename_variant(self) -> None:
+        """Tries lower-priority spellings after transient failures and uses the successful URL."""
+        repo_folder = self.folder / "Org" / "Guide"
+        repo_folder.mkdir(parents=True)
+        (repo_folder / "README.md").write_text("# Old cache", encoding="utf-8")
+
+        requested = await self.copy_document_fixture({
+            "Org/Guide/main/README.md": 503,
+            "Org/Guide/main/readme.md": "# Lowercase README",
+        })
+
+        self.assertTrue({
+            "Org/Guide/main/README.md",
+            "Org/Guide/main/Readme.md",
+            "Org/Guide/main/readme.md",
+        } <= set(requested))
+        entries = {path.name for path in repo_folder.iterdir()}
+        docs = Docs(self.folder, "Org", [{"name": "Guide", "branch": "main"}])
+        if {"README.md", "readme.md"} <= entries:
+            self.assertEqual({part.file for part in docs.parts}, {"README.md", "readme.md"})
+            self.assertEqual(
+                {part.url for part in docs.parts},
+                {
+                    "https://github.com/Org/Guide/blob/main/README.md",
+                    "https://github.com/Org/Guide/blob/main/readme.md",
+                },
+            )
+            self.assertEqual((repo_folder / "README.md").read_text(encoding="utf-8"), "# Old cache")
+        else:
+            self.assertEqual(entries, {"readme.md"})
+            self.assertEqual(len(docs.parts), 1)
+            self.assertEqual(docs.parts[0].text, "# Lowercase README")
+            self.assertEqual(docs.parts[0].url, "https://github.com/Org/Guide/blob/main/readme.md")
+
+    async def test_failed_cache_install_restores_old_file_and_cleans_temporary_files(self) -> None:
+        """Restores the original cache when installing a downloaded replacement fails."""
+        repo_folder = self.folder / "Org" / "Guide"
+        repo_folder.mkdir(parents=True)
+        cached = repo_folder / "README.md"
+        cached.write_text("# Recoverable README", encoding="utf-8")
+        replace = os.replace
+
+        def fail_download_install(source: str | os.PathLike[str], destination: str | os.PathLike[str]) -> None:
+            if Path(source).name.startswith(".skillbot-download-") and Path(destination).name == "README.md":
+                raise OSError("simulated install failure")
+            replace(source, destination)
+
+        with patch("app.docs.os.replace", side_effect=fail_download_install):
+            with self.assertRaisesRegex(OSError, "simulated install failure"):
+                await self.copy_document_fixture({"Org/Guide/main/README.md": "# New README"})
+
+        self.assertEqual(cached.read_text(encoding="utf-8"), "# Recoverable README")
+        self.assertFalse(any(path.name.startswith((".skillbot-download-", ".skillbot-backup-"))
+                             for path in repo_folder.iterdir()))
+
+    async def test_failed_cache_restore_preserves_recoverable_backup(self) -> None:
+        """Leaves a backup intact when both replacement and rollback fail."""
+        repo_folder = self.folder / "Org" / "Guide"
+        repo_folder.mkdir(parents=True)
+        (repo_folder / "README.md").write_text("# Recoverable README", encoding="utf-8")
+        replace = os.replace
+
+        def fail_install_and_restore(source: str | os.PathLike[str], destination: str | os.PathLike[str]) -> None:
+            source_name, destination_name = Path(source).name, Path(destination).name
+            if source_name.startswith(".skillbot-download-") and destination_name == "README.md":
+                raise OSError("simulated install failure")
+            if source_name.startswith(".skillbot-backup-") and destination_name == "README.md":
+                raise OSError("simulated restore failure")
+            replace(source, destination)
+
+        with patch("app.docs.os.replace", side_effect=fail_install_and_restore):
+            with self.assertRaisesRegex(OSError, "simulated install failure"):
+                await self.copy_document_fixture({"Org/Guide/main/README.md": "# New README"})
+
+        backups = [path for path in repo_folder.iterdir() if path.name.startswith(".skillbot-backup-")]
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_text(encoding="utf-8"), "# Recoverable README")
+        self.assertFalse(any(path.name.startswith(".skillbot-download-") for path in repo_folder.iterdir()))
+
+    async def test_partial_download_temporary_file_is_removed(self) -> None:
+        """Removes a partially written download while retaining the previous cache."""
+        repo_folder = self.folder / "Org" / "Guide"
+        repo_folder.mkdir(parents=True)
+        cached = repo_folder / "README.md"
+        cached.write_text("# Original README", encoding="utf-8")
+        create_temporary_file = tempfile.NamedTemporaryFile
+
+        class PartialWriter:
+            def __init__(self, file: Any):
+                self.file = file
+                self.name = file.name
+
+            def __enter__(self) -> "PartialWriter":
+                return self
+
+            def __exit__(self, *args: Any) -> bool:
+                self.file.close()
+                return False
+
+            def write(self, content: bytes) -> int:
+                self.file.write(content[:4])
+                raise OSError("simulated temporary write failure")
+
+        def partial_temporary_file(*args: Any, **kwargs: Any) -> PartialWriter:
+            return PartialWriter(create_temporary_file(*args, **kwargs))
+
+        with patch("app.docs.tempfile.NamedTemporaryFile", side_effect=partial_temporary_file):
+            with self.assertRaisesRegex(OSError, "simulated temporary write failure"):
+                await self.copy_document_fixture({"Org/Guide/main/README.md": "# New README"})
+
+        self.assertEqual(cached.read_text(encoding="utf-8"), "# Original README")
+        self.assertFalse(any(path.name.startswith((".skillbot-download-", ".skillbot-backup-"))
+                             for path in repo_folder.iterdir()))
+
+    async def copy_document_fixture(self, responses: dict[str, str | int]) -> list[str]:
+        """Serve configured raw-file responses and return the requested repository paths."""
+        requested = []
+
+        async def raw(request):
+            path = request.match_info["path"]
+            requested.append(path)
+            if path not in responses:
+                raise web.HTTPNotFound()
+            response = responses[path]
+            if isinstance(response, int):
+                return web.Response(status=response)
+            return web.Response(text=response)
+
+        site = web.Application()
+        site.add_routes([web.get("/{path:.*}", raw)])
+        url = await serve(self, site)
+        repos = [{"name": "Guide", "branch": "main"}]
+        await copy_docs(self.http, "Org", repos, self.folder, raw=url)
+        return requested
 
 
 class ChannelTests(unittest.IsolatedAsyncioTestCase):

@@ -336,7 +336,7 @@ class Service:
             except (aiohttp.ClientError, TimeoutError):
                 self.state["ollama"] = {"status": "no_model"}
                 raise FriendlyError("The download stopped. Try again and it continues where it left off.") from None
-            except FriendlyError:
+            except BaseException:
                 self.state["ollama"] = {"status": "no_model"}
                 raise
         self.state["ollama"] = {"status": "ready"}

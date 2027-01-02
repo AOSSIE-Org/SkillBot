@@ -44,6 +44,7 @@ class Service:
         self.questions: asyncio.Queue = asyncio.Queue()
         self.known: set[int] = set()  # questions received and not yet delivered
         self.answers: dict[int, str] = {}  # written, but not yet confirmed as posted
+        self._link_epoch: int = 0
         # Everything the window shows. Read by window.py.
         self.state = {
             "online": False, "server": None, "owner": self.config.get("owner"), "docs": None,
@@ -170,8 +171,19 @@ class Service:
         self.config.save()
         return old
 
+    def _clear_pending(self) -> None:
+        self._link_epoch += 1
+        self.known.clear()
+        self.answers.clear()
+        while True:
+            try:
+                self.questions.get_nowait()
+            except asyncio.QueueEmpty:
+                break
+
     async def forget_token(self) -> None:
         self.token = None
+        self._clear_pending()
         if self.config.pop("token", None):
             self.config.save()
         await asyncio.to_thread(self.secrets.delete, "relay")
@@ -179,6 +191,8 @@ class Service:
     async def on_message(self, data: dict) -> None:
         if data["type"] == "server":
             self.state["server"] = data["server"]
+            if data["server"] is None:
+                self._clear_pending()
         elif data["type"] == "linked":
             self.code = None
         elif data["type"] == "question":
@@ -213,17 +227,27 @@ class Service:
     async def answer_all(self) -> None:
         while True:
             question = await self.questions.get()
+            epoch = self._link_epoch
             while self.docs is None or self.ai is None:  # setup isn't finished; the question waits
+                if self._link_epoch != epoch:
+                    break
                 await self.wake_ollama()
                 await asyncio.sleep(0.5)
+            if self._link_epoch != epoch:
+                continue
             self.state["answering"] = True
             try:
                 ai = self.ai
                 parts = self.docs.find(question["text"], ai.max_chars)
-                self.answers[question["id"]] = await write_answer(ai, question["text"], parts)
+                answer = await write_answer(ai, question["text"], parts)
+                if self._link_epoch != epoch:
+                    continue
+                self.answers[question["id"]] = answer
                 self.state["problem"] = None
                 await self.send_answer(question["id"])
             except AIProblem as e:
+                if self._link_epoch != epoch:
+                    continue
                 self.state["problem"], self.state["answering"] = str(e), False
                 self.questions.put_nowait(question)
                 self.ai_changed.clear()
@@ -232,9 +256,12 @@ class Service:
                 except TimeoutError:
                     pass
             except Exception:
+                if self._link_epoch != epoch:
+                    continue
                 logger.warning("The AI did not answer, trying again", exc_info=True)
                 await asyncio.sleep(RESTART_SECONDS)
-                self.questions.put_nowait(question)
+                if self._link_epoch == epoch:
+                    self.questions.put_nowait(question)
             finally:
                 self.state["answering"] = False
 

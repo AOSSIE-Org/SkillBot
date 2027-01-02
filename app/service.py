@@ -416,6 +416,11 @@ class Service:
             raise FriendlyError("Select at least one repository.")
         self.config.save(owner=owner, repos=[{"name": r["name"], "branch": r["branch"]} for r in repos])
         self.state["owner"] = owner
-        if self.socket:
-            await self.socket.send_json({"type": "set_channel", "channel_id": channel_id})
+        if self.socket and not self.socket.closed:
+            try:
+                await self.socket.send_json({"type": "set_channel", "channel_id": channel_id})
+            except ConnectionError:
+                pass
+        if getattr(self, "refreshing", None) and not self.refreshing.done():
+            self.refreshing.cancel()
         self.refreshing = asyncio.create_task(self.refresh_docs())

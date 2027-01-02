@@ -68,15 +68,26 @@ class Ollama:
         """Download the model, calling progress(done_bytes, total_bytes)."""
         no_limit = aiohttp.ClientTimeout(total=None, sock_read=120)
         async with self.session.post(f"{self.url}/api/pull", json={"model": self.model}, timeout=no_limit) as r:
+            if r.status >= 400:
+                try:
+                    body = json.loads(await r.text())
+                except json.JSONDecodeError:
+                    body = None
+                if isinstance(body, dict) and body.get("error"):
+                    raise FriendlyError(f"The AI model could not be downloaded: {body['error']}")
             r.raise_for_status()
+            finished = False
             async for line in r.content:
                 if not line.strip():
                     continue
                 event = json.loads(line)
                 if "error" in event:
                     raise FriendlyError(f"The AI model could not be downloaded: {event['error']}")
+                finished = event.get("status") == "success"
                 if event.get("total"):
                     progress(event.get("completed", 0), event["total"])
+            if not finished and not await self.has_model():
+                raise FriendlyError("The AI model could not be downloaded: the download did not finish. Try again.")
 
     async def chat(self, system: str, user: str) -> str:
         async with self.session.post(f"{self.url}/api/chat", timeout=aiohttp.ClientTimeout(total=300), json={

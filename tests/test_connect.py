@@ -114,7 +114,7 @@ class ConnectTests(unittest.IsolatedAsyncioTestCase):
         self.pull_body = '{"status":"pulling manifest"}\n{"total":100,"completed":60}\n{"status":"success"}\n'
 
         async def pull(_):
-            if self.pull_status == 200:
+            if self.pull_status == 200 and '"status":"success"' in self.pull_body:
                 self.model_there = True
             return web.Response(text=self.pull_body, status=self.pull_status)
 
@@ -734,6 +734,48 @@ class ConnectTests(unittest.IsolatedAsyncioTestCase):
             await service.use_ollama()
 
         self.assertEqual(service.state["ollama"], {"status": "no_model"})
+
+    async def test_model_download_http_error_with_json_body_shows_error(self):
+        self.model_there = False
+        self.pull_status = 500
+        self.pull_body = '{"error":"model requires more system memory"}'
+        service = await self.start_app()
+        await until(lambda: service.state["ollama"]["status"] == "no_model")
+        service.config.save(ai="openrouter")
+
+        with self.assertRaisesRegex(FriendlyError, "model requires more system memory"):
+            await service.use_ollama()
+
+        self.assertEqual(service.state["ollama"], {"status": "no_model"})
+        self.assertEqual(service.snapshot()["ai"], "openrouter")
+
+    async def test_model_download_blank_stream_does_not_finish(self):
+        self.model_there = False
+        self.pull_body = "\n   \n"
+        service = await self.start_app()
+        await until(lambda: service.state["ollama"]["status"] == "no_model")
+        service.config.save(ai="openrouter")
+
+        with self.assertRaisesRegex(FriendlyError, "download did not finish"):
+            await service.use_ollama()
+
+        self.assertEqual(service.state["ollama"], {"status": "no_model"})
+        self.assertFalse(service.snapshot()["ready"])
+        self.assertEqual(service.snapshot()["ai"], "openrouter")
+
+    async def test_model_download_unfinished_stream_does_not_finish(self):
+        self.model_there = False
+        self.pull_body = '{"status":"pulling manifest"}\n{"total":100,"completed":60}\n'
+        service = await self.start_app()
+        await until(lambda: service.state["ollama"]["status"] == "no_model")
+        service.config.save(ai="openrouter")
+
+        with self.assertRaisesRegex(FriendlyError, "download did not finish"):
+            await service.use_ollama()
+
+        self.assertEqual(service.state["ollama"], {"status": "no_model"})
+        self.assertFalse(service.snapshot()["ready"])
+        self.assertEqual(service.snapshot()["ai"], "openrouter")
 
     async def test_model_download_non_json_stream_resets_state(self):
         self.model_there = False
